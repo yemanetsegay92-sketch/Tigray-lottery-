@@ -33,7 +33,15 @@ async function authenticateCustomer(req){
   // Wallet routes may be the first Firebase Admin call in a cold Vercel function.
   // Initialize the default Admin app before obtaining its Authentication service.
   adminDb();
-  const auth=await getAuth().verifyIdToken(token);
+  const auth=await getAuth().verifyIdToken(token,true);
+  const age=Math.floor(Date.now()/1000)-Number(auth.auth_time||0);
+  if(!Number.isFinite(age)||age<0||age>12*60*60)
+    throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});
+  // Firebase Auth is shared by the current deployment, so the server-owned
+  // admin directory is the authoritative exclusion list for customer APIs.
+  const adminProfile=await adminDb().collection('users').doc(auth.uid).get();
+  if(adminProfile.exists&&['generalAdmin','lotteryAdmin'].includes(adminProfile.data()?.role))
+    throw Object.assign(new Error('Administrator identities cannot access customer wallets.'),{statusCode:403});
   if(auth.phone_number)return {...auth,phone_number_verified:true};
   if(auth.email&&auth.email_verified===true)return auth;
   throw Object.assign(new Error('Verify your email address or phone number before creating a wallet.'),{statusCode:403});
@@ -51,10 +59,14 @@ async function handleWalletAction(req,res,body){
     },receivingAccount:receiver});
   }
   const capability={
-    'wallet-register':'registration','wallet-deposit':'deposit','wallet-purchase':'purchase'
+    'wallet-register':'registration','wallet-authorize-receipt-upload':'deposit',
+    'wallet-deposit':'deposit','wallet-purchase':'purchase'
   }[body.action];
   if(capability)require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
   const auth=await authenticateCustomer(req),db=adminDb();
+  if(body.action==='wallet-authorize-receipt-upload'){
+    return authorizeWalletReceiptUpload(auth,body,res);
+  }
   if(body.action==='wallet-register'){
     const result=await registerCustomer(db,{uid:auth.uid,auth,name:body.name,contactPhone:body.contactPhone});
     return res.status(200).json({ok:true,customer:result});
@@ -75,8 +87,24 @@ async function handleWalletAction(req,res,body){
   if(body.action==='wallet-deposit'){
     const receiver=await require('../../lib/wallet-company-config').readReceiver(db);
     if(!receiver.configured)throw Object.assign(new Error('Wallet deposits are unavailable until the official CBE receiving account is configured.'),{statusCode:503});
-    const result=await createDepositRequest(db,{uid:auth.uid,auth,amountEtb:body.amountEtb,
-      reference:body.reference,legalName:body.legalName,receiver});
+    const scope='wallet_'+auth.uid;
+    const proof=body.proofUploadToken?verifyToken(body.proofUploadToken,scope):null;
+    if(!proof)throw badRequest('Upload the original CBE PDF or screenshot. Transaction-number-only deposits are not accepted.');
+    const bucket=getStorage().bucket(BUCKET),staged=await validateStagedFile(bucket,proof);
+    const finalPath='payment-proofs/'+encodeURIComponent(scope)+'/'+proof.session+'.'+TYPES[proof.mime].ext;
+    const finalFile=bucket.file(finalPath);
+    await staged.file.copy(finalFile,{preconditionOpts:{ifGenerationMatch:0}});
+    await staged.file.delete({ignoreNotFound:true,ifGenerationMatch:staged.generation}).catch(()=>{});
+    let receipt,depositCreated=false;
+    try{
+      receipt=await require('../../lib/checket-private-receipt').readFinalReceipt({lotteryId:scope,proofPath:finalPath,proofMime:proof.mime});
+      const extraction=await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
+      if(!extraction.ok)throw badRequest('The original receipt does not contain one clear CBE transaction reference. It requires manual review.',409);
+      const result=await createDepositRequest(db,{uid:auth.uid,auth,amountEtb:body.amountEtb,
+        reference:extraction.reference,legalName:body.legalName,receiver,
+        proof:{path:finalPath,mime:proof.mime,bytes:staged.bytes,md5:staged.md5,extraction}});
+      depositCreated=result.created;
+      if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
     let automaticCredit=false,automaticReviewReasons=[];
     let attemptClaimed=false;
     if(result.created&&process.env.WALLET_AUTO_DEPOSITS_ENABLED==='true'){
@@ -89,14 +117,17 @@ async function handleWalletAction(req,res,body){
         const account=String(deposit?.receivingAccount||'').replace(/\D/g,''),holderName=String(deposit?.receivingOwner||'');
         if(!/^\d{8,30}$/.test(account)||holderName.length<2)throw new Error('Wallet receiving account is not configured.');
         const provider=await require('../../lib/checket-verify').verifyCheckEtPayment({
-          bank:'cbe',transactionNumber:body.reference,accountNumber:account,
+          bank:'cbe',receiptFile:receipt,accountNumber:account,
           expectedAmount:Number(deposit.amountSantim||0)/100});
         const assessment=require('../../lib/wallet-deposit-verification').assessAutomaticDeposit({deposit,provider,
           receiver:{account,holderName},providerReceiverAccountAssurance:process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE==='authorized'});
         automaticReviewReasons=assessment.reasons;
         if(assessment.eligible){await wallet.creditDeposit(db,{depositId:result.depositId,
           evidence:assessment.evidence,actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'});automaticCredit=true;}
-        await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
+        const automaticRejection=!automaticCredit&&require('../../lib/cbe-auto-rejection').providerRejection({
+          verification:provider,reference:deposit.reference,requiredAmount:Number(deposit.amountSantim||0)/100});
+        if(automaticRejection)await wallet.rejectAutomaticDeposit(db,{depositId:result.depositId,rejection:automaticRejection,provider});
+        else await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
           state:automaticCredit?'credited':'manual_review',reasons:automaticReviewReasons});
         }
       }catch(error){
@@ -107,6 +138,10 @@ async function handleWalletAction(req,res,body){
     }
     return res.status(automaticCredit?200:202).json({ok:true,...result,automaticCredit,automaticReviewReasons,
       message:automaticCredit?'Deposit verified and credited.':'Deposit submitted for verified ownership review.'});
+    }catch(error){
+      if(!depositCreated)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
+      throw error;
+    }
   }
   if(body.action==='wallet-purchase'){
     const result=await purchaseWithWallet(db,{uid:auth.uid,lotteryId:String(body.lotteryId||''),
@@ -114,6 +149,21 @@ async function handleWalletAction(req,res,body){
     return res.status(200).json({ok:true,...result});
   }
   throw badRequest('Unknown wallet action.');
+}
+async function authorizeWalletReceiptUpload(auth,body,res){
+  const mime=String(body.mime||'').toLowerCase().trim(),size=Number(body.bytes);
+  if(!TYPES[mime])throw badRequest('Choose a JPG, PNG, WebP or PDF receipt.');
+  if(!Number.isInteger(size)||size<1||size>TYPES[mime].max)throw badRequest('Receipt is too large. Images: 420 KB maximum; PDF: 2 MB maximum.');
+  const scope='wallet_'+auth.uid,session=crypto.randomBytes(16).toString('hex');
+  const path=receiptPath(scope,session,TYPES[mime].ext);
+  const [policy]=await getStorage().bucket(PRIVATE_BUCKET).file(path).generateSignedPostPolicyV4({
+    expires:Date.now()+POLICY_TTL_MS,
+    fields:{'Content-Type':mime,'success_action_status':'204','x-goog-meta-proofsession':session},
+    conditions:[['content-length-range',1,TYPES[mime].max+64*1024],['eq','$Content-Type',mime],['eq','$x-goog-meta-proofsession',session]]
+  });
+  return res.status(200).json({ok:true,uploadUrl:policy.url,fields:policy.fields,
+    proofUploadToken:signToken({v:1,lotteryId:scope,mime,session,path,exp:Date.now()+FINISH_TTL_MS}),
+    expiresInSeconds:POLICY_TTL_MS/1000});
 }
 // Same function handles authorization and checkout to fit Vercel Hobby's
 // 12-serverless-functions deployment limit.

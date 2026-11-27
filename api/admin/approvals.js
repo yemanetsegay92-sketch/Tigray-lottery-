@@ -32,7 +32,12 @@ async function authenticateAdmin(req, db) {
   const token = readBearer(req);
   if (!token) throw Object.assign(new Error('Missing Firebase ID token.'), { statusCode: 401 });
 
-  const caller = await getAuth().verifyIdToken(token);
+  const caller = await getAuth().verifyIdToken(token,true);
+  const sessionAge=Math.floor(Date.now()/1000)-Number(caller.auth_time||0);
+  if(!Number.isFinite(sessionAge)||sessionAge<0||sessionAge>8*60*60)
+    throw Object.assign(new Error('Administrator session expired. Sign in again.'),{statusCode:401});
+  if(process.env.ADMIN_MFA_ENFORCED==='true'&&!caller.firebase?.sign_in_second_factor)
+    throw Object.assign(new Error('Administrator multi-factor authentication is required.'),{statusCode:403});
   const callerSnap = await db.collection('users').doc(caller.uid).get();
 
   if (!callerSnap.exists) {
@@ -503,7 +508,25 @@ async function reconcileAutomaticRejection(db,caller,profile,requestId,requested
 async function servePaymentReceipt(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   try {
+    const depositId=String(req.query?.depositId||'').trim();
     const requestId = String(req.query?.requestId || '').trim();
+    if(depositId){
+      if(!/^[a-f0-9]{40}$/.test(depositId))return res.status(400).json({ok:false,error:'Invalid deposit ID.'});
+      const db=adminDb(),{profile}=await authenticateAdmin(req,db);
+      if(profile.role!=='generalAdmin')return res.status(403).json({ok:false,error:'Only General Admin can view wallet deposit receipts.'});
+      const snap=await db.collection('depositRequests').doc(depositId).get();
+      if(!snap.exists)return res.status(404).json({ok:false,error:'Deposit not found.'});
+      const data=snap.data()||{},path=String(data.proofPath||''),scope='wallet_'+String(data.uid||'');
+      if(!path.startsWith('payment-proofs/'+encodeURIComponent(scope)+'/')||path.includes('..')||path.includes('\\'))
+        return res.status(404).json({ok:false,error:'Receipt not found.'});
+      const file=getStorage().bucket('tigiray-lottery.firebasestorage.app').file(path),[metadata]=await file.getMetadata();
+      const bytes=Number(metadata.size),mime=String(data.proofMime||'');
+      if(!['image/jpeg','image/png','image/webp','application/pdf'].includes(mime)||mime!==metadata.contentType||
+        !Number.isSafeInteger(bytes)||bytes<1||bytes>(mime==='application/pdf'?2*1024*1024:420*1024))
+        return res.status(409).json({ok:false,error:'Receipt metadata is invalid.'});
+      const [url]=await file.getSignedUrl({action:'read',expires:Date.now()+60*1000,responseDisposition:'attachment'});
+      return res.status(200).json({ok:true,url,mime,expiresInSeconds:60});
+    }
     if (!/^[a-f0-9]{40}$/.test(requestId)) {
       return res.status(400).json({ ok: false, error: 'Invalid request ID.' });
     }
