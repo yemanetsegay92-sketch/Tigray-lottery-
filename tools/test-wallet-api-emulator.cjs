@@ -30,7 +30,7 @@ const profiles={
 };
 const authApi={verifyIdToken:async token=>{
  if(!profiles[token])throw Object.assign(new Error('Invalid test token'),{statusCode:401});
- return profiles[token];
+ return {...profiles[token],auth_time:Math.floor(Date.now()/1000)};
 }};
 let providerCalls=0;
 // Reproduce a cold production function where no default Firebase Admin app exists.
