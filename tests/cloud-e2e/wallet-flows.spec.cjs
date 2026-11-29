@@ -3,6 +3,7 @@ process.env.METADATA_SERVER_DETECTION='none';
 const {test,expect}=require('@playwright/test');
 const {getApps,initializeApp,deleteApp}=require('firebase-admin/app');
 const {getFirestore,FieldValue}=require('firebase-admin/firestore');
+const textPdf=require('../../tools/fixtures/text-pdf.cjs');
 
 if(process.env.LOCAL_EMULATOR_ONLY!=='true'||process.env.GCLOUD_PROJECT!=='demo-tigray-wallet'||
  process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099')
@@ -41,6 +42,12 @@ async function walletRequests(){
  const snapshot=await db.collection('ticketRequests').where('uid','==','customer-local-2').get();
  return snapshot.docs.map(doc=>({id:doc.id,...doc.data()})).filter(item=>item.paymentMethod==='wallet');
 }
+async function chooseReceipt(page,reference){
+ await page.locator('#depositReceipt').setInputFiles({
+  name:`synthetic-${reference}.pdf`,mimeType:'application/pdf',
+  buffer:textPdf(`Synthetic original CBE receipt reference ${reference}`)
+ });
+}
 
 test.describe.serial('demo wallet browser flows',()=>{
  test.beforeEach(async({page})=>{
@@ -69,25 +76,26 @@ test.describe.serial('demo wallet browser flows',()=>{
   }
  });
 
- test('deposit minimum, duplicate RF protection, mock provider and GM approval work end to end',async({page})=>{
+ test('receipt-only deposit minimum, duplicate protection and GM manual approval work end to end',async({page})=>{
   await signIn(page,'customer2.local@tigray.test','/account.html');
   await page.locator('#walletName').evaluate(element=>{element.value='Local Customer Two'});
   await page.locator('#depositAmount').fill('99.99');
-  await page.locator('#depositReference').fill('FTLOCALTOOLOW01');
+  await chooseReceipt(page,'FTLOCALTOOLOW01');
   await page.locator('#submitDeposit').click();
   await expect(page.locator('#walletMessage')).toContainText(/minimum|100 ETB/i);
 
   await page.locator('#depositAmount').fill('100');
-  await page.locator('#depositReference').fill('FTLOCALDEPOSIT02');
+  await chooseReceipt(page,'FTLOCALDEPOSIT02');
   await page.locator('#submitDeposit').click();
   await expect(page.locator('#walletActivity')).toContainText('FTLOCALDEPOSIT02');
+  await chooseReceipt(page,'FTLOCALDEPOSIT02');
   await page.locator('#submitDeposit').click();
   await expect(page.locator('#walletActivity').getByText(/Deposit FTLOCALDEPOSIT02/)).toHaveCount(1);
 
   await signIn(page,'customer1.local@tigray.test','/account.html');
   await page.locator('#walletName').evaluate(element=>{element.value='Local Customer One'});
   await page.locator('#depositAmount').fill('100');
-  await page.locator('#depositReference').fill('FTLOCALDEPOSIT02');
+  await chooseReceipt(page,'FTLOCALDEPOSIT02');
   await page.locator('#submitDeposit').click();
   await expect(page.locator('#walletMessage')).toContainText(/already|reference/i);
 
@@ -211,10 +219,11 @@ test.describe.serial('demo wallet browser flows',()=>{
   const ticket=(await db.collection('tickets').doc('local-standard-lottery_'+unchanged.ticketNumbers[0]).get()).data();
   expect(ticket.status).not.toBe('cancelled');
  });
- test('existing verified-email admin can reach wallet registration without a blank page',async({page})=>{
+ test('administrator identities cannot register or access customer wallets',async({page})=>{
   await signIn(page,'gm.local@tigray.test','/admin/general.html');
   await page.goto('/account.html');
-  await expect(page.locator('#registration')).toBeVisible();
-  await expect(page.locator('#walletName')).toHaveValue('Local General Manager');
+  await expect(page.locator('#registration')).toBeHidden();
+  await expect(page.locator('#walletDashboard')).toBeHidden();
+  await expect(page.locator('#walletMessage')).toContainText(/Administrator identities cannot access customer wallets/i);
  });
 });
