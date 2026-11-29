@@ -358,8 +358,10 @@ test('automatic receipt verification credits once and confirmed insufficient amo
   const credited=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
   assert.equal(credited.status,200,JSON.stringify(credited.result));assert.equal(credited.result.automaticCredit,true);
   assert.equal((await customerAction('other','wallet-summary')).result.balanceSantim,10000);
+  const callsAfterCredit=providerCalls;
   const replay=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
-  assert.equal(replay.status,202);assert.equal(replay.result.created,false);
+  assert.equal(replay.status,409);assert.match(replay.result.error,/already been used/i);
+  assert.equal(providerCalls,callsAfterCredit,'Consumed receipt reference must be rejected before another provider call');
   assert.equal((await db.collection('walletLedger').where('uid','==',profiles.other.uid).get()).docs.filter(x=>x.data().type==='deposit_credit').length,1);
   const rejected=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOREJECT01','100','Synthetic Other'));
   assert.equal(rejected.status,202,JSON.stringify(rejected.result));
