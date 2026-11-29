@@ -22,7 +22,7 @@ const fakeDb = {
 };
 Module._load = function(spec,parent,isMain) {
   if (spec === 'firebase-admin/auth') return { getAuth: () => ({
-    verifyIdToken: async () => ({ uid: 'test-admin' })
+    verifyIdToken: async () => ({ uid: 'test-admin', auth_time: Math.floor(Date.now() / 1000) })
   }) };
   if (spec === 'firebase-admin/storage') return { getStorage: () => ({}) };
   if (spec === '../telegram/_lib' && parent?.filename?.endsWith('approvals.js'))
