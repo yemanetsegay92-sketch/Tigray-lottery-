@@ -465,12 +465,17 @@ function downloadCsv(name,rows){
 function safeFileName(s){return String(s||'lottery').replace(/[^a-z0-9_-]+/gi,'_').slice(0,60)}
 
 function renderAwardsEditor(){
+  const source=Array.isArray(lot?.awards)&&lot.awards.length?lot.awards:['First Prize'];
+  renderAwardRows(source.map(x=>String(x||'')));
+}
+
+function renderAwardRows(values){
   const host=$('awardsEditor');
   if(!host)return;
-  const source=Array.isArray(lot?.awards)&&lot.awards.length?lot.awards:['First Prize'];
-  editingAwards=source.map(x=>String(x||''));
-  host.innerHTML=editingAwards.map((award,i)=>'<div class="award-edit-row"><input class="award-input" type="text" value="'+esc(award)+'" placeholder="Award '+(i+1)+'"><button type="button" class="danger small-btn" data-remove-award="'+i+'">Remove</button></div>').join('');
+  editingAwards=values.slice();
+  host.innerHTML=editingAwards.map((award,i)=>'<div class="award-edit-row"><input class="award-input" type="text" maxlength="200" value="'+esc(award)+'" placeholder="Award '+(i+1)+'"><button type="button" class="danger small-btn" data-remove-award="'+i+'">Remove</button></div>').join('');
   host.querySelectorAll('[data-remove-award]').forEach(btn=>btn.addEventListener('click',()=>removeAward(Number(btn.dataset.removeAward))));
+  $('addAward').disabled=editingAwards.length>=10;
 }
 
 function currentAwards(){
@@ -480,31 +485,43 @@ function currentAwards(){
 function removeAward(index){
   const values=currentAwards();
   values.splice(index,1);
-  editingAwards=values.length?values:['First Prize'];
-  renderAwardsEditor();
+  renderAwardRows(values.length?values:['']);
 }
 
 function addAward(){
   const values=currentAwards();
-  editingAwards=[...values,''];
-  const host=$('awardsEditor');
-  host.innerHTML=editingAwards.map((award,i)=>'<div class="award-edit-row"><input class="award-input" type="text" value="'+esc(award)+'" placeholder="Award '+(i+1)+'"><button type="button" class="danger small-btn" data-remove-award="'+i+'">Remove</button></div>').join('');
-  host.querySelectorAll('[data-remove-award]').forEach(btn=>btn.addEventListener('click',()=>removeAward(Number(btn.dataset.removeAward))));
-  host.querySelector('.award-input:last-of-type')?.focus();
+  if(values.length>=10)return;
+  renderAwardRows([...values,'']);
+  const inputs=$('awardsEditor').querySelectorAll('.award-input');
+  inputs[inputs.length-1]?.focus();
 }
 
 async function saveAwards(){
   const values=currentAwards().filter(Boolean);
-  if(!values.length){$('awardsMessage').innerHTML='<div class="error">At least one award is required.</div>';return;}
+  if(!values.length||values.length>10||values.some(a=>a.length>200)){
+    $('awardsMessage').innerHTML='<div class="error">Enter 1 to 10 awards, each with 1 to 200 characters.</div>';return;
+  }
+  const lotteryId=lot?.id;
+  if(!lotteryId)return;
+  const button=$('saveAwards');
+  if(button.disabled)return;
+  button.disabled=true;
   try{
-    await updateDoc(doc(db,'lotteries',lot.id),{awards:values});
-    lot={...lot,awards:values};
-    lots=lots.map(x=>x.id===lot.id?lot:x);
-    editingAwards=values;
-    renderAwardsEditor();
-    await addDoc(collection(db,'auditLogs'),{action:'updateLotteryAwards',lotteryId:lot.id,adminId:me.uid,awards:values,createdAt:serverTimestamp()});
-    $('awardsMessage').innerHTML='<div class="success">Winner awards saved.</div>';
-  }catch(e){$('awardsMessage').innerHTML='<div class="error">'+esc(e.message||'Could not save awards.')+'</div>';}
+    const token=await auth.currentUser.getIdToken();
+    const response=await fetch('/api/admin/approvals',{method:'POST',cache:'no-store',
+      headers:{'content-type':'application/json',authorization:'Bearer '+token},
+      body:JSON.stringify({action:'save-lottery-awards',lotteryId,awards:values})});
+    const result=await response.json();
+    if(!response.ok||!result.ok)throw new Error(result.error||'Could not save awards.');
+    lots=lots.map(x=>x.id===lotteryId?{...x,awards:result.awards}:x);
+    if(lot?.id===lotteryId){
+      lot={...lot,awards:result.awards};
+      renderAwardsEditor();
+      $('awardsMessage').innerHTML='<div class="success">Winner awards saved.</div>';
+    }
+  }catch(e){
+    if(lot?.id===lotteryId)$('awardsMessage').innerHTML='<div class="error">'+esc(e.message||'Could not save awards.')+'</div>';
+  }finally{button.disabled=false;}
 }
 function normalizePaymentAccounts(raw){
   const fallback=[{bank:'CBE',number:'1000000000000',holderName:''}];
