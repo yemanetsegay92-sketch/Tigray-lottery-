@@ -17,7 +17,14 @@ module.exports = async (req, res) => {
 
     const db = adminDb();
     const adminAuth = getAuth();
-    const caller = await adminAuth.verifyIdToken(idToken);
+    const caller = await adminAuth.verifyIdToken(idToken, true);
+    const sessionAge = Math.floor(Date.now() / 1000) - Number(caller.auth_time || 0);
+    if (!Number.isFinite(sessionAge) || sessionAge < 0 || sessionAge > 15 * 60) {
+      return res.status(401).json({ ok: false, error: 'Reauthenticate within 15 minutes before resetting an administrator password.' });
+    }
+    if (process.env.ADMIN_MFA_ENFORCED === 'true' && !caller.firebase?.sign_in_second_factor) {
+      return res.status(403).json({ ok: false, error: 'Administrator multi-factor authentication is required.' });
+    }
     const callerSnap = await db.collection('users').doc(caller.uid).get();
     if (!callerSnap.exists || callerSnap.data().role !== 'generalAdmin') {
       return res.status(403).json({ ok: false, error: 'Only General Admin can reset a Lottery Admin password.' });
@@ -26,8 +33,8 @@ module.exports = async (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    if (!email || password.length < 6) {
-      return res.status(400).json({ ok: false, error: 'Provide an admin email and a password of at least 6 characters.' });
+    if (!email || password.length < 12 || password.length > 128) {
+      return res.status(400).json({ ok: false, error: 'Provide an admin email and a password of 12–128 characters.' });
     }
 
     let target;
@@ -46,6 +53,7 @@ module.exports = async (req, res) => {
     }
 
     await adminAuth.updateUser(target.uid, { password });
+    await adminAuth.revokeRefreshTokens(target.uid);
     await db.collection('auditLogs').add({
       action: 'resetLotteryAdminPassword',
       adminId: caller.uid,

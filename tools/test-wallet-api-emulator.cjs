@@ -15,6 +15,7 @@ const app=initializeApp({projectId:process.env.GCLOUD_PROJECT},'wallet-api-synth
 const db=getFirestore(app);
 after(()=>deleteApp(app));
 process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';
+process.env.PAYMENT_PROOF_TOKEN_SECRET='synthetic-wallet-receipt-token-secret-2026';
 process.env.CBE_WALLET_RECEIVING_ACCOUNT='1000000000000';
 process.env.CBE_WALLET_RECEIVER_NAME='Synthetic Company';
 const profiles={
@@ -30,9 +31,25 @@ const profiles={
 };
 const authApi={verifyIdToken:async token=>{
  if(!profiles[token])throw Object.assign(new Error('Invalid test token'),{statusCode:401});
- return profiles[token];
+ return {...profiles[token],auth_time:Math.floor(Date.now()/1000)};
 }};
 let providerCalls=0;
+const receiptFiles=new Map();
+function storageFile(path){
+ return {
+  path,
+  async getMetadata(){const entry=receiptFiles.get(path);if(!entry)throw Object.assign(new Error('missing'),{code:404});return [{
+   size:String(entry.buffer.length),contentType:entry.mime,metadata:{proofsession:entry.session},md5Hash:'synthetic-md5',generation:'1'
+  }]},
+  async download(options={}){const entry=receiptFiles.get(path);if(!entry)throw Object.assign(new Error('missing'),{code:404});
+   const start=Number(options.start||0),end=options.end==null?entry.buffer.length-1:Number(options.end);
+   return [entry.buffer.subarray(start,end+1)];},
+  async copy(target){const entry=receiptFiles.get(path);if(!entry)throw Object.assign(new Error('missing'),{code:404});
+   receiptFiles.set(target.path,{...entry,buffer:Buffer.from(entry.buffer)});return [target];},
+  async delete(){receiptFiles.delete(path)}
+ };
+}
+const storageApi={bucket:()=>({file:storageFile})};
 // Reproduce a cold production function where no default Firebase Admin app exists.
 let defaultAdminAppInitialized=false;
 function loadRoute(relative){
@@ -45,17 +62,30 @@ function loadRoute(relative){
      if(!defaultAdminAppInitialized)throw Error('Firebase Admin app not initialized before getAuth');
      return authApi;
    }};
+   if(spec==='firebase-admin/storage')return {getStorage:()=>storageApi};
    if(spec==='../telegram/_lib')return {...realRequire(spec),adminDb:()=>{
      defaultAdminAppInitialized=true;
      return db;
    }};
-   if(spec==='../../lib/checket-verify')return {verifyCheckEtPayment:async ({transactionNumber})=>{
+   if(spec==='../../lib/checket-private-receipt')return {readFinalReceipt:async ({proofPath,proofMime})=>{
+    const entry=receiptFiles.get(proofPath);if(!entry)throw Object.assign(new Error('Private receipt is unavailable.'),{statusCode:404});
+    return {buffer:Buffer.from(entry.buffer),mime:proofMime};
+   }};
+   if(spec==='../../lib/cbe-receipt-reference')return {extractReferenceFromReceipt:async ({buffer})=>{
+    const reference=buffer.toString().match(/FT[A-Z0-9]{8,30}/)?.[0];
+    return reference?{ok:true,reference,originalReference:reference,candidates:[{original:reference,reference}]}:{ok:false,reason:'reference_not_found'};
+   }};
+   if(spec==='../../lib/checket-verify')return {verifyCheckEtPayment:async ({transactionNumber,receiptFile})=>{
     providerCalls++;
-    return {verified:true,providerDuplicate:false,bank:'cbe',reportedBank:'cbe',
-      status:'completed',verificationMethod:'official',reportedTransactionNumber:transactionNumber,
-      amount:100,currency:'ETB',providerCbeAccountCheck:true,receiverAccountStatus:'exact_match',
-      receiverName:'Synthetic Company',transactionDate:new Date().toISOString(),
-      payerName:'Synthetic Other',payerIdentityVerified:false};
+    const reference=String(transactionNumber||receiptFile?.buffer?.toString().match(/FT[A-Z0-9]{8,30}/)?.[0]||'');
+    const common={verified:true,exists:true,providerDuplicate:false,providerHttpStatus:200,providerCode:'verified',
+      bank:'cbe',reportedBank:'cbe',status:'completed',verificationMethod:'official',reportedTransactionNumber:reference,
+      amount:100,currency:'ETB',providerCbeAccountCheck:true,providerReceiverCheck:'match',receiverAccountStatus:'exact_match',
+      receiverName:'Synthetic Company',transactionDate:new Date().toISOString()};
+    if(reference==='FTAPIEMUAUTOAPPROVE01')return {...common,payerName:'Synthetic Other',payerIdentityVerified:true,payerCustomerUid:profiles.other.uid};
+    if(reference==='FTAPIEMUAUTOREJECT01')return {...common,verified:false,providerHttpStatus:422,providerCode:'amount_mismatch',
+      providerAmountCheck:'lower',amount:50,payerName:'Synthetic Other',payerIdentityVerified:true,payerCustomerUid:profiles.other.uid};
+    return {...common,payerName:'Synthetic Other',payerIdentityVerified:false};
    }};
    return realRequire(spec);
   }
@@ -72,6 +102,17 @@ async function send(handler,token,body){
 }
 const customerAction=(token,action,body={})=>send(customer,token,{action,...body});
 const adminAction=(token,action,body={})=>send(admin,token,{action,...body});
+function syntheticReceipt(uid,reference){
+ const {signToken,receiptPath}=require('../api/customer/_receipt-upload');
+ const session=require('node:crypto').randomBytes(16).toString('hex'),mime='application/pdf',scope='wallet_'+profiles[uid].uid;
+ const path=receiptPath(scope,session,'pdf');
+ const buffer=Buffer.from(`%PDF-1.4\nSynthetic original CBE receipt ${reference}\n%%EOF`);
+ receiptFiles.set(path,{buffer,mime,session});
+ return signToken({v:1,lotteryId:scope,mime,session,path,exp:Date.now()+10*60*1000});
+}
+function depositBody(uid,reference,amountEtb='100',legalName){return {
+ amountEtb,legalName:legalName||profiles[uid].uid,proofUploadToken:syntheticReceipt(uid,reference)
+};}
 let depositId,firstPurchase,secondPurchase;
 test('wallet status is public but contains only server-authorized capability booleans',async()=>{
  await db.collection('companyWalletConfig').doc('tigray-lottery').set({companyId:'tigray-lottery',bank:'CBE',
@@ -112,6 +153,10 @@ test('registration requires a verified phone or email token and initializes exac
  assert.equal(emailAgain.status,200);assert.equal(emailAgain.result.customer.balanceSantim,0);
  const takeover=await customerAction('emailClone','wallet-register',{name:'Impostor',contactPhone:'0799999999'});
  assert.equal(takeover.status,409);
+ for(const adminToken of ['general','assigned']){
+  const denied=await customerAction(adminToken,'wallet-register',{name:'Administrator',contactPhone:'0911222333'});
+  assert.equal(denied.status,403);assert.match(denied.result.error,/Administrator identities/i);
+ }
  assert.equal((await db.collection('walletAccounts').where('uid','==',profiles.emailBuyer.uid).get()).size,1);
 });
 test('only General Admin can update the central receiving account and changes are audited',async()=>{
@@ -125,21 +170,15 @@ test('only General Admin can update the central receiving account and changes ar
  assert.equal(audits.size,1);
 });
 test('100 ETB minimum, pending deposit, repeat RF idempotency and customer separation',async()=>{
- const small=await customerAction('buyer','wallet-deposit',{amountEtb:'99.99',reference:'FTAPIEMUTOOLOW01'});
+ const small=await customerAction('buyer','wallet-deposit',depositBody('buyer','FTAPIEMUTOOLOW01','99.99','Synthetic One'));
  assert.equal(small.status,400);
- const accepted=await customerAction('buyer','wallet-deposit',{
-  amountEtb:'100',reference:'FTAPIEMUPENDING01',legalName:'Synthetic One'
- });
+ const accepted=await customerAction('buyer','wallet-deposit',depositBody('buyer','FTAPIEMUPENDING01','100','Synthetic One'));
  assert.equal(accepted.status,202,JSON.stringify(accepted.result));
  depositId=accepted.result.depositId;
  assert.equal(accepted.result.automaticCredit,false);
- const repeated=await customerAction('buyer','wallet-deposit',{
-  amountEtb:'100',reference:'FTAPIEMUPENDING01',legalName:'Synthetic One'
- });
+ const repeated=await customerAction('buyer','wallet-deposit',depositBody('buyer','FTAPIEMUPENDING01','100','Synthetic One'));
  assert.equal(repeated.status,202);assert.equal(repeated.result.created,false);
- const stolen=await customerAction('other','wallet-deposit',{
-  amountEtb:'100',reference:'FTAPIEMUPENDING01',legalName:'Synthetic Other'
- });
+ const stolen=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUPENDING01','100','Synthetic Other'));
  assert.equal(stolen.status,409);
  const summary=await customerAction('buyer','wallet-summary');
  assert.equal(summary.status,200);assert.equal(summary.result.balanceSantim,0);
@@ -297,15 +336,11 @@ test('mock Check.et cannot auto-credit a reference when payer ownership is missi
  process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
  process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE='authorized';
  try{
-  const first=await customerAction('other','wallet-deposit',{
-   amountEtb:'100',reference:'FTAPIEMUOWNERSHIP01',legalName:'Synthetic Other'
-  });
+  const first=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUOWNERSHIP01','100','Synthetic Other'));
   assert.equal(first.status,202,JSON.stringify(first.result));
   assert.equal(first.result.automaticCredit,false);
   assert.ok(first.result.automaticReviewReasons.includes('payer_ownership_unverified'));
-  const second=await customerAction('other','wallet-deposit',{
-   amountEtb:'100',reference:'FTAPIEMUOWNERSHIP01',legalName:'Synthetic Other'
-  });
+  const second=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUOWNERSHIP01','100','Synthetic Other'));
   assert.equal(second.status,202);assert.equal(second.result.created,false);
   assert.equal(providerCalls,1,'Duplicate RF must not invoke Check.et twice');
   assert.equal((await db.collection('walletAccounts').doc('tigray-lottery_'+profiles.other.uid).get()).data().balanceSantim,0);
@@ -313,6 +348,28 @@ test('mock Check.et cannot auto-credit a reference when payer ownership is missi
  }finally{
   process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';
   delete process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE;
+ }
+});
+
+test('automatic receipt verification credits once and confirmed insufficient amount rejects without consuming a claim',async()=>{
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
+ process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE='authorized';
+ try{
+  const credited=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
+  assert.equal(credited.status,200,JSON.stringify(credited.result));assert.equal(credited.result.automaticCredit,true);
+  assert.equal((await customerAction('other','wallet-summary')).result.balanceSantim,10000);
+  const callsAfterCredit=providerCalls;
+  const replay=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
+  assert.equal(replay.status,409);assert.match(replay.result.error,/already been used/i);
+  assert.equal(providerCalls,callsAfterCredit,'Consumed receipt reference must be rejected before another provider call');
+  assert.equal((await db.collection('walletLedger').where('uid','==',profiles.other.uid).get()).docs.filter(x=>x.data().type==='deposit_credit').length,1);
+  const rejected=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOREJECT01','100','Synthetic Other'));
+  assert.equal(rejected.status,202,JSON.stringify(rejected.result));
+  const rejectedDoc=(await db.collection('depositRequests').doc(rejected.result.depositId).get()).data();
+  assert.equal(rejectedDoc.status,'rejected');assert.equal(rejectedDoc.rejectionCode,'amount_mismatch');
+  assert.equal((await db.collection('paymentClaims').where('reference','==','FTAPIEMUAUTOREJECT01').get()).empty,true);
+ }finally{
+  process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';delete process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE;
  }
 });
 
