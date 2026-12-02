@@ -79,6 +79,7 @@ test.describe.serial('demo wallet browser flows',()=>{
  test('receipt-only deposit minimum, duplicate protection and GM manual approval work end to end',async({page})=>{
   await signIn(page,'customer2.local@tigray.test','/account.html');
   await page.locator('#walletName').evaluate(element=>{element.value='Local Customer Two'});
+  await expect(page.locator('#depositReference')).toHaveCount(0);
   await page.locator('#depositAmount').fill('99.99');
   await chooseReceipt(page,'FTLOCALTOOLOW01');
   await page.locator('#submitDeposit').click();
