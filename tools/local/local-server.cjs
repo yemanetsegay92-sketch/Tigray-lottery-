@@ -25,6 +25,7 @@ Object.assign(process.env,{
  WALLET_SETTLEMENTS_ENABLED:'false',WALLET_AUTO_DEPOSITS_ENABLED:'false',
  WALLET_STAGING_MUTATIONS_ENABLED:'false',CBE_WALLET_RECEIVING_ACCOUNT:'1000000000001',
  CBE_WALLET_RECEIVER_NAME:'Tigray Lottery Local',CHECK_ET_API_KEY:'local-mock-no-charge',
+ PAYMENT_PROOF_TOKEN_SECRET:'local-only-synthetic-receipt-token-secret-2026',
  CHECK_ET_API_URL:`http://${HOST}:${PORT}/mock/checket`
 });
 assertLocalEmulatorEnvironment();
