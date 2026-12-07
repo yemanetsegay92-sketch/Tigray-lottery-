@@ -60,6 +60,37 @@ function assertLotteryAccess(profile, lotteryId) {
   }
 }
 
+// Narrow server-side award update: do not depend on unrelated legacy
+// lottery fields passing the browser's full-document schema validator.
+async function saveLotteryAwards(db,uid,lotteryId,awards){
+  const fail=(message,statusCode)=>Object.assign(new Error(message),{statusCode});
+  if(typeof lotteryId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(lotteryId))
+    throw fail('Select a valid lottery.',400);
+  if(!Array.isArray(awards)||awards.length<1||awards.length>10||
+    awards.some(a=>typeof a!=='string'||!a.trim()||a.trim().length>200))
+    throw fail('Enter 1 to 10 awards, each with 1 to 200 characters.',400);
+  const values=awards.map(a=>a.trim());
+  await db.runTransaction(async tx=>{
+    const lotteryRef=db.collection('lotteries').doc(lotteryId);
+    const [userSnap,lotterySnap]=await Promise.all([
+      tx.get(db.collection('users').doc(uid)),tx.get(lotteryRef)
+    ]);
+    const profile=userSnap.data()||{};
+    if(!userSnap.exists||!['generalAdmin','lotteryAdmin'].includes(profile.role))
+      throw fail('Not authorized.',403);
+    assertLotteryAccess(profile,lotteryId);
+    if(!lotterySnap.exists)throw fail('Lottery not found.',404);
+    if(lotterySnap.data()?.cleanupInProgress===true)
+      throw fail('Lottery cleanup is in progress.',409);
+    const now=FieldValue.serverTimestamp();
+    tx.update(lotteryRef,{awards:values,awardsUpdatedAt:now,awardsUpdatedBy:uid});
+    tx.create(db.collection('auditLogs').doc(),{
+      action:'updateLotteryAwards',lotteryId,adminId:uid,awards:values,createdAt:now
+    });
+  });
+  return values;
+}
+
 async function approveRequest(db, caller, profile, requestId, requestedLotteryId, manualReference = '', autoGuard = null, review = null) {
   let result = null;
 
@@ -929,6 +960,15 @@ module.exports = async (req, res) => {
     if (action === 'checket-verify') return await handleCheckEtVerification(req, res, body);
     if (action === 'lookup-reference') return await lookupReference(req, res, body);
     if (action.startsWith('lottery-cleanup-')) return await handleLotteryCleanup(req, res, body);
+    if(action==='save-lottery-awards'){
+      if(process.env.VERCEL_ENV!=='production' &&
+        !require('../../lib/wallet-runtime-policy').isolatedTarget(process.env))
+        return res.status(403).json({ok:false,error:'Award changes are available only in production or an isolated test environment.'});
+      const db=adminDb(),{caller}=await authenticateAdmin(req,db);
+      res.setHeader('Cache-Control','no-store');
+      const awards=await saveLotteryAwards(db,caller.uid,body.lotteryId,body.awards);
+      return res.status(200).json({ok:true,awards});
+    }
     if(['wallet-finance-summary','wallet-deposit-diagnose','wallet-deposit-history','wallet-customer-balances','wallet-receiving-account-set','wallet-deposit-approve','wallet-settle','wallet-refund'].includes(action)){
       const {creditDeposit,settleObligation,refundWalletPurchase,COMPANY_ID}=require('../../lib/wallet-core');
       const db=adminDb(),{caller,profile}=await authenticateAdmin(req,db);
@@ -1222,4 +1262,5 @@ module.exports = async (req, res) => {
 if (process.env.FIRESTORE_EMULATOR_HOST) {
   module.exports._approveRequestForEmulator = approveRequest;
   module.exports._rejectRequestAutoCbeForEmulator = rejectRequestAutoCbe;
+  module.exports._saveLotteryAwardsForEmulator = saveLotteryAwards;
 }

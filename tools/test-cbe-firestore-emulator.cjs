@@ -184,3 +184,43 @@ test('emulator rejects issuance after an automatic approval pause',async()=>{
   await assert.rejects(run('paused-a',lotteryId,reference),/guard did not pass/);
   assert.equal((await rows('tickets',lotteryId)).length,0);
 });
+
+// Exercise the exact server transaction used by the authenticated award route.
+test('assigned admin saves multiple winner awards atomically without changing legacy lottery fields',async()=>{
+  const save=require('../api/admin/approvals')._saveLotteryAwardsForEmulator;
+  const id='emul-awards-lottery',uid='emul-awards-assigned',other='emul-awards-other',buyer='emul-awards-buyer',gm='emul-awards-general';
+  const ref=db.collection('lotteries').doc(id);
+  const original={...lotteryBase,awards:['First Prize'],legacyExtraField:'preserve me'};
+  await Promise.all([
+    ref.set(original),
+    db.collection('users').doc(uid).set({role:'lotteryAdmin',lotteryIds:[id]}),
+    db.collection('users').doc(other).set({role:'lotteryAdmin',lotteryIds:['another-lottery']}),
+    db.collection('users').doc(buyer).set({role:'buyer'}),
+    db.collection('users').doc(gm).set({role:'generalAdmin'})
+  ]);
+  const audit=()=>db.collection('auditLogs').where('lotteryId','==',id).get();
+  const two=['10,000,000 ብር','10,000,000 ብር'];
+  assert.deepEqual(await save(db,uid,id,two),two);
+  let result=(await ref.get()).data();
+  assert.deepEqual(result.awards,two);
+  assert.equal(result.awardsUpdatedBy,uid);
+  for(const [k,v] of Object.entries(original))if(k!=='awards')assert.deepEqual(result[k],v);
+  let logs=await audit();
+  assert.equal(logs.size,1);
+  assert.deepEqual(logs.docs[0].data().awards,two);
+  assert.equal(logs.docs[0].data().adminId,uid);
+  const ten=Array.from({length:10},(_,i)=>'Award '+(i+1));
+  await save(db,uid,id,ten);
+  await save(db,gm,id,['Edited first award','Edited second award']);
+  await save(db,uid,id,['Only remaining award']);
+  for(const bad of [[],[...ten,'11'],[''],['a'.repeat(201)],[123],{first:'invalid'}]){
+    await assert.rejects(save(db,uid,id,bad),e=>e.statusCode===400);
+  }
+  for(const unauthorized of [other,buyer,'emul-awards-missing']){
+    await assert.rejects(save(db,unauthorized,id,['Unauthorized']),e=>e.statusCode===403);
+  }
+  await ref.update({cleanupInProgress:true});
+  await assert.rejects(save(db,uid,id,['During cleanup']),e=>e.statusCode===409);
+  assert.deepEqual((await ref.get()).data().awards,['Only remaining award']);
+  assert.equal((await audit()).size,4);
+});
