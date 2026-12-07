@@ -93,7 +93,7 @@ const sandbox = {
     if (spec==='../telegram/_lib') return {adminDb:()=>fakeDb,FieldValue:{
       serverTimestamp:()=>new Date(),arrayRemove:value=>({remove:value})
     }};
-    if (spec==='firebase-admin/auth') return {getAuth:()=>({verifyIdToken:async token=>({uid:token})})};
+    if (spec==='firebase-admin/auth') return {getAuth:()=>({verifyIdToken:async token=>({uid:token,auth_time:Math.floor(Date.now()/1000)})})};
     if (spec==='firebase-admin/storage') return {getStorage:()=>({bucket:()=>({getFiles:async()=>[[]]})})};
     if(spec==='../../lib/admin-payment-review')return require('../lib/admin-payment-review');
     throw new Error('Unexpected require: '+spec);

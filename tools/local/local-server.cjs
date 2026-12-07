@@ -25,9 +25,29 @@ Object.assign(process.env,{
  WALLET_SETTLEMENTS_ENABLED:'false',WALLET_AUTO_DEPOSITS_ENABLED:'false',
  WALLET_STAGING_MUTATIONS_ENABLED:'false',CBE_WALLET_RECEIVING_ACCOUNT:'1000000000001',
  CBE_WALLET_RECEIVER_NAME:'Tigray Lottery Local',CHECK_ET_API_KEY:'local-mock-no-charge',
+ PAYMENT_PROOF_TOKEN_SECRET:'local-only-synthetic-receipt-token-secret-2026',
  CHECK_ET_API_URL:`http://${HOST}:${PORT}/mock/checket`
 });
 assertLocalEmulatorEnvironment();
+
+// Local-only private receipt storage. It exercises the production receipt
+// token, MIME/header, copy/finalize and OCR paths without contacting GCS.
+const localReceiptFiles=new Map();
+function localStorageFile(filePath){return {
+ path:filePath,
+ async generateSignedPostPolicyV4({fields={}}){return [{url:`http://${HOST}:${PORT}/__local/receipt-upload`,fields:{...fields,key:filePath}}]},
+ async getMetadata(){const entry=localReceiptFiles.get(filePath);if(!entry)throw Object.assign(new Error('missing'),{code:404});return [{
+  size:String(entry.buffer.length),contentType:entry.mime,metadata:{proofsession:entry.proofsession},md5Hash:'local-synthetic-md5',generation:'1'
+ }]},
+ async download(options={}){const entry=localReceiptFiles.get(filePath);if(!entry)throw Object.assign(new Error('missing'),{code:404});
+  const start=Number(options.start||0),end=options.end==null?entry.buffer.length-1:Number(options.end);return [entry.buffer.subarray(start,end+1)];},
+ async copy(target){const entry=localReceiptFiles.get(filePath);if(!entry)throw Object.assign(new Error('missing'),{code:404});
+  if(localReceiptFiles.has(target.path))throw Object.assign(new Error('exists'),{code:412});
+  localReceiptFiles.set(target.path,{...entry,buffer:Buffer.from(entry.buffer)});return [target];},
+ async delete(){localReceiptFiles.delete(filePath)},
+ async getSignedUrl(){return [`http://${HOST}:${PORT}/__local/receipt-file?path=${encodeURIComponent(filePath)}`]}
+};}
+require('firebase-admin/storage').getStorage=()=>({bucket:()=>({file:localStorageFile})});
 
 const nativeFetch=globalThis.fetch;
 globalThis.fetch=(input,options)=>{
@@ -53,6 +73,22 @@ async function body(req){
  for await(const chunk of req){size+=chunk.length;if(size>1024*1024)throw Object.assign(new Error('Request too large.'),{statusCode:413});parts.push(chunk);}
  if(!parts.length)return {};
  try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw Object.assign(new Error('Invalid JSON.'),{statusCode:400});}
+}
+async function multipart(req){
+ const type=String(req.headers['content-type']||''),match=type.match(/boundary=(?:"([^"]+)"|([^;]+))/i);
+ if(!match)throw Object.assign(new Error('Multipart boundary is missing.'),{statusCode:400});
+ const boundary=Buffer.from('--'+(match[1]||match[2]));const chunks=[];let size=0;
+ for await(const chunk of req){size+=chunk.length;if(size>3*1024*1024)throw Object.assign(new Error('Receipt upload too large.'),{statusCode:413});chunks.push(chunk);}
+ const input=Buffer.concat(chunks),parts=[];let cursor=0;
+ while((cursor=input.indexOf(boundary,cursor))!==-1){cursor+=boundary.length;if(input.subarray(cursor,cursor+2).toString()==='--')break;
+  if(input.subarray(cursor,cursor+2).toString()==='\r\n')cursor+=2;const headerEnd=input.indexOf(Buffer.from('\r\n\r\n'),cursor);if(headerEnd<0)break;
+  const headers=input.subarray(cursor,headerEnd).toString('utf8'),next=input.indexOf(boundary,headerEnd+4);if(next<0)break;
+  const data=input.subarray(headerEnd+4,Math.max(headerEnd+4,next-2));const name=headers.match(/name="([^"]+)"/)?.[1];
+  if(name)parts.push({name,filename:headers.match(/filename="([^"]*)"/)?.[1],mime:headers.match(/Content-Type:\s*([^\r\n]+)/i)?.[1]?.trim(),data});cursor=next;
+ }
+ const field=name=>parts.find(x=>x.name===name)?.data.toString('utf8')||'',file=parts.find(x=>x.name==='file');
+ if(!file)throw Object.assign(new Error('Receipt file is missing.'),{statusCode:400});
+ return {path:field('key'),proofsession:field('x-goog-meta-proofsession'),mime:file.mime||field('Content-Type'),buffer:file.data};
 }
 function adapt(res){
  res.status=code=>{res.statusCode=code;return res};
@@ -105,6 +141,14 @@ const server=http.createServer(async(req,res)=>{
    const health=await emulatorHealth();return json(res,health.ok?200:503,health);
   }
   if(url.pathname==='/mock/checket'&&req.method==='POST')return await mockCheckEt(req,res);
+  if(url.pathname==='/__local/receipt-upload'&&req.method==='POST'){
+   const upload=await multipart(req);if(!upload.path||!upload.proofsession)return json(res,400,{ok:false,error:'Invalid local receipt upload.'});
+   localReceiptFiles.set(upload.path,upload);res.statusCode=204;return res.end();
+  }
+  if(url.pathname==='/__local/receipt-file'&&req.method==='GET'){
+   const entry=localReceiptFiles.get(String(url.searchParams.get('path')||''));if(!entry)return json(res,404,{ok:false,error:'Receipt not found.'});
+   res.setHeader('content-type',entry.mime);return res.end(entry.buffer);
+  }
   if(url.pathname==='/__local/telegram-web-app.js'&&req.method==='GET'){
    res.setHeader('content-type','text/javascript; charset=utf-8');
    res.setHeader('cache-control','no-store');

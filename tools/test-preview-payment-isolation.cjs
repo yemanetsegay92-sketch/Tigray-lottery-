@@ -8,7 +8,7 @@ function harness(environment,profile={role:'lotteryAdmin',lotteryIds:['assigned'
  vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,exports:module.exports,process:{env:{VERCEL_ENV:environment}},Buffer,console,
  require:spec=>{
   if(spec==='../telegram/_lib')return {adminDb:()=>{dbCalls++;return db},FieldValue:{}};
-  if(spec==='firebase-admin/auth')return {getAuth:()=>({verifyIdToken:async()=>({uid:'fixture-admin'})})};
+  if(spec==='firebase-admin/auth')return {getAuth:()=>({verifyIdToken:async()=>({uid:'fixture-admin',auth_time:Math.floor(Date.now()/1000)})})};
   if(spec==='../../lib/admin-payment-review')return {reviewAction:async()=>{reviews++;return {revision:1}},reviewInput:()=>({}),checkRevision:()=>{}};
   return realRequire(spec);
  }},{filename});

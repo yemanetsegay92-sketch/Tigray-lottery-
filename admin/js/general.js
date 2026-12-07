@@ -66,6 +66,12 @@ async function walletFinanceApi(action,body={}){
  if(!response.ok||!payload.ok)throw new Error(payload.error||'Wallet finance request failed.');
  return payload;
 }
+async function openWalletDepositReceipt(depositId){
+ const token=await auth.currentUser.getIdToken();
+ const response=await fetch('/api/admin/approvals?receipt=1&depositId='+encodeURIComponent(depositId),{headers:{authorization:'Bearer '+token}});
+ const data=await response.json().catch(()=>({}));if(!response.ok||!data.ok)throw new Error(data.error||'Could not open receipt.');
+ window.open(data.url,'_blank','noopener,noreferrer');
+}
 const walletHistoryPages={deposits:{cursor:'',previous:[]},balances:{cursor:'',previous:[]}};
 async function loadWalletFinance(){
  const host=$('walletFinance');if(!host)return;host.innerHTML='<p class="muted">Loading wallet finance…</p>';
@@ -73,9 +79,9 @@ async function loadWalletFinance(){
   const data=await walletFinanceApi('wallet-finance-summary');
   $('walletReceivingAccountNumber').value=data.receivingAccount?.account||'';
   $('walletReceivingAccountHolder').value=data.receivingAccount?.holderName||'';
-  const pending=data.deposits.filter(x=>x.status==='pending');
+  const pending=data.deposits.filter(x=>['pending','rejected'].includes(x.status));
   const obligations=data.obligations.map(x=>({...x,remaining:Number(x.amountSantim||0)-Number(x.settledSantim||0)-Number(x.refundedSantim||0)}));
-  host.innerHTML=`<h3>Pending deposits</h3>${pending.length?`<div class="table-wrap"><table><thead><tr><th>Reference</th><th>Amount</th><th>Customer</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(x.reference)}</td><td>${(Number(x.amountSantim)/100).toFixed(2)} ETB</td><td>${esc(x.legalName||x.uid)}</td><td><button class="small-btn" data-deposit="${esc(x.id)}">Verify & approve</button> <button class="secondary small-btn" data-deposit-diagnose="${esc(x.id)}">Check.et diagnostic</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No pending deposits.</p>'}
+  host.innerHTML=`<h3>Pending and rejected deposits</h3>${pending.length?`<div class="table-wrap"><table><thead><tr><th>Reference / OCR</th><th>Amount</th><th>Customer</th><th>Verification</th><th>Action</th></tr></thead><tbody>${pending.map(x=>`<tr><td>${esc(x.reference)}<br><small>${esc(x.receiptExtraction?.selection||x.receiptExtraction?.reason||'OCR reference')}</small></td><td>${(Number(x.amountSantim)/100).toFixed(2)} ETB</td><td>${esc(x.legalName||x.uid)}</td><td>${esc(x.status)} · ${esc(x.rejectionCode||x.automaticVerificationState||'not started')} ${esc(x.rejectionReason||(x.automaticVerificationReasons||[]).join(', '))}</td><td><button class="secondary small-btn" data-deposit-receipt="${esc(x.id)}">Original receipt</button> <button class="small-btn" data-deposit="${esc(x.id)}">${x.status==='rejected'?'Reconcile & approve':'Verify & approve'}</button> ${x.status==='pending'?`<button class="secondary small-btn" data-deposit-diagnose="${esc(x.id)}">Check.et diagnostic</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No pending or rejected deposits.</p>'}
   <h3>Owner obligations</h3>${obligations.length?`<div class="table-wrap"><table><thead><tr><th>Lottery</th><th>Request</th><th>Outstanding</th><th>Status</th><th>Actions</th></tr></thead><tbody>${obligations.map(x=>`<tr><td>${esc(x.lotteryId)}</td><td>${esc(x.requestId)}</td><td>${(x.remaining/100).toFixed(2)} ETB</td><td>${esc(x.status||'open')}</td><td>${x.remaining>0?`<button class="small-btn" data-settle="${esc(x.id)}" data-remaining="${x.remaining}">Settle</button> <button class="secondary small-btn" data-refund="${esc(x.requestId)}">Refund</button>`:'—'}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No wallet obligations.</p>'}
   <h3>Settlement history</h3>${data.settlements.length?`<div class="table-wrap"><table><thead><tr><th>Lottery</th><th>Reference</th><th>Amount</th><th>Obligation</th></tr></thead><tbody>${data.settlements.map(x=>`<tr><td>${esc(x.lotteryId)}</td><td>${esc(x.reference)}</td><td>${(Number(x.amountSantim)/100).toFixed(2)} ETB</td><td>${esc(x.obligationId)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No settlements recorded.</p>'}`;
   host.insertAdjacentHTML('beforeend','<h3>Approved customer deposits</h3><p class="muted">Permanent credit history, newest first. Only General Admin can access this.</p><div id="walletDepositHistory">Loading approved deposits…</div><h3>Current customer wallet balances</h3><p class="muted">Available balances after credits and purchases. This is separate from owner settlements.</p><div id="walletCustomerBalances">Loading balances…</div>');
@@ -84,6 +90,7 @@ async function loadWalletFinance(){
   void loadWalletHistory('deposits');
   void loadWalletHistory('balances');
   host.querySelectorAll('[data-deposit]').forEach(button=>button.addEventListener('click',()=>void approveWalletDeposit(button.dataset.deposit,pending.find(x=>x.id===button.dataset.deposit))));
+  host.querySelectorAll('[data-deposit-receipt]').forEach(button=>button.addEventListener('click',()=>void openWalletDepositReceipt(button.dataset.depositReceipt).catch(error=>{$('walletFinanceMessage').innerHTML='<div class="error">'+esc(error.message)+'</div>';})));
   host.querySelectorAll('[data-deposit-diagnose]').forEach(button=>button.addEventListener('click',()=>void diagnoseWalletDeposit(button.dataset.depositDiagnose)));
   host.querySelectorAll('[data-settle]').forEach(button=>button.addEventListener('click',()=>void settleWalletObligation(button.dataset.settle,Number(button.dataset.remaining))));
   host.querySelectorAll('[data-refund]').forEach(button=>button.addEventListener('click',()=>void refundWalletPurchase(button.dataset.refund)));

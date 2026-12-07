@@ -32,6 +32,9 @@ service cloud.firestore {
     function profile(){ return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function isGeneral(){ return signed() && profile().role == 'generalAdmin'; }
     function isLotteryAdmin(){ return signed() && profile().role == 'lotteryAdmin'; }
+    function isCustomerIdentity(){
+      return signed() && !exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
     function managesLottery(id){
       return isGeneral() ||
         (isLotteryAdmin() && profile().lotteryIds is list && id in profile().lotteryIds);
@@ -172,7 +175,7 @@ service cloud.firestore {
           'telegramChatId', 'telegramUserId', 'telegramUsername',
           'telegramFirstName', 'telegramBot', 'telegramConnectedAt'
         ]) &&
-        data.role in ['generalAdmin', 'lotteryAdmin', 'buyer'] &&
+        data.role in ['generalAdmin', 'lotteryAdmin'] &&
         (!('lotteryIds' in data) || validStringList(data.lotteryIds, 0, 10, 128)) &&
         optionalString(data, 'displayName', 1, 120) &&
         optionalString(data, 'email', 3, 254) &&
@@ -240,22 +243,19 @@ service cloud.firestore {
     // transactions. Customer clients receive narrowly scoped read-only access;
     // balances can never be created, incremented, or overwritten by a client.
     match /customerProfiles/{userId} {
-      allow read: if signed() && (request.auth.uid == userId || isGeneral());
+      allow read: if (isCustomerIdentity() && request.auth.uid == userId) || isGeneral();
       allow create, update, delete: if false;
     }
     match /walletAccounts/{walletId} {
-      allow read: if signed() &&
-        (resource.data.uid == request.auth.uid || isGeneral());
+      allow read: if (isCustomerIdentity() && resource.data.uid == request.auth.uid) || isGeneral();
       allow create, update, delete: if false;
     }
     match /walletLedger/{entryId} {
-      allow read: if signed() &&
-        (resource.data.uid == request.auth.uid || isGeneral());
+      allow read: if (isCustomerIdentity() && resource.data.uid == request.auth.uid) || isGeneral();
       allow create, update, delete: if false;
     }
     match /depositRequests/{depositId} {
-      allow read: if signed() &&
-        (resource.data.uid == request.auth.uid || isGeneral());
+      allow read: if (isCustomerIdentity() && resource.data.uid == request.auth.uid) || isGeneral();
       allow create, update, delete: if false;
     }
     match /walletCustomerIdentityClaims/{claimId} {

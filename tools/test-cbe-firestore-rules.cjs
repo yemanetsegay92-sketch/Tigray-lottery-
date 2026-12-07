@@ -28,7 +28,6 @@ before(async()=>{
       setDoc(doc(db,'users','admin-1'),{role:'generalAdmin',lotteryIds:[]}),
       setDoc(doc(db,'users','lottery-1'),{role:'lotteryAdmin',lotteryIds:['lot-a']}),
       setDoc(doc(db,'users','lottery-2'),{role:'lotteryAdmin',lotteryIds:['lot-b']}),
-      setDoc(doc(db,'users','buyer-1'),{role:'buyer'}),
       setDoc(doc(db,'lotteries','lot-a'),validLottery()),
       setDoc(doc(db,'lotteries','legacy-lot'),{
         name:'Legacy lottery',description:'',price:100,min:1,max:999,
@@ -40,6 +39,10 @@ before(async()=>{
       setDoc(doc(db,'publicStatus','hashed-phone','requests','req-1'),{lotteryId:'lot-a',status:'pending'})
       ,setDoc(doc(db,'customerProfiles','buyer-1'),{uid:'buyer-1',phone:'0911000000',phoneVerified:true,companyId:'tigray-lottery'})
       ,setDoc(doc(db,'walletAccounts','tigray-lottery_buyer-1'),{uid:'buyer-1',companyId:'tigray-lottery',balanceSantim:10000})
+      ,setDoc(doc(db,'customerProfiles','admin-1'),{uid:'admin-1',phone:'0911000099',phoneVerified:true,companyId:'tigray-lottery'})
+      ,setDoc(doc(db,'walletAccounts','tigray-lottery_admin-1'),{uid:'admin-1',companyId:'tigray-lottery',balanceSantim:10000})
+      ,setDoc(doc(db,'customerProfiles','lottery-1'),{uid:'lottery-1',phone:'0911000098',phoneVerified:true,companyId:'tigray-lottery'})
+      ,setDoc(doc(db,'walletAccounts','tigray-lottery_lottery-1'),{uid:'lottery-1',companyId:'tigray-lottery',balanceSantim:10000})
       ,setDoc(doc(db,'walletLedger','ledger-1'),{uid:'buyer-1',companyId:'tigray-lottery',amountSantim:10000})
       ,setDoc(doc(db,'depositRequests','deposit-1'),{uid:'buyer-1',companyId:'tigray-lottery',amountSantim:10000,status:'pending'})
       ,setDoc(doc(db,'walletObligations','req-1'),{lotteryId:'lot-a',requestId:'req-1',amountSantim:10000,settledSantim:0})
@@ -68,6 +71,10 @@ test('customers can read only their own financial records and no client can chan
  }
  await assertFails(getDoc(doc(unassigned.firestore(),'walletAccounts','tigray-lottery_buyer-1')));
  await assertFails(getDoc(doc(anonymous.firestore(),'depositRequests','deposit-1')));
+});
+test('Lottery Admin identities cannot use overlapping customer wallet records',async()=>{
+ await assertFails(getDoc(doc(assigned.firestore(),'customerProfiles','lottery-1')));
+ await assertFails(getDoc(doc(assigned.firestore(),'walletAccounts','tigray-lottery_lottery-1')));
 });
 test('owner obligations and settlements are GM or assigned-admin read-only',async()=>{
  for(const name of ['walletObligations','walletSettlements']){
