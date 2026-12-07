@@ -13,6 +13,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "feat/pr55-secure-wallet-deposits": false,
       "feat/yoas-payment-workflow-upgrade": false,
       "feat/pwa-mobile-checkout-20261116": false
     }
