@@ -103,10 +103,20 @@ test('forged, unconfirmed, duplicated, unverified receiver checks never qualify'
     {amount:900},{currency:'USD'},{reportedTransactionNumber:'FTWRONGREF88'}
   ])assert.equal(assess(change).eligible,false,JSON.stringify(change));
 });
-test('stale 16-day receipt, missing bank time, and future bank time never qualify',()=>{
-  for(const date of [null,new Date(Date.now()-16*86400000).toISOString(),
-    new Date(Date.now()+60*60000).toISOString()])
+test('delayed receipt submissions qualify; missing or future bank time never qualifies',()=>{
+  assert.equal(assess({transactionDate:new Date(Date.now()-5*3600000).toISOString()}).eligible,true);
+  assert.equal(assess({}, {...purchase,createdAt:new Date(Date.now()-5*3600000).toISOString()}).eligible,true);
+  for(const date of [null,new Date(Date.now()+60*60000).toISOString()])
     assert.equal(assess({transactionDate:date}).eligible,false);
+});
+test('worker accepts an unused five-hour-old payment after the launch cutover',async()=>{
+  const delayed={...verification,transactionDate:new Date(Date.now()-5*3600000).toISOString()};
+  const db=fakeDb();let calls=0;
+  const result=await inspectRequest(db,'req-delayed',{env:{...env,
+    LOTTERY_CBE_AUTO_APPROVAL_START_AT:new Date(Date.now()-24*3600000).toISOString()},
+    verify:async()=>{calls++;return delayed;}});
+  assert.equal(result.decision,'eligible');
+  assert.equal(calls,1);
 });
 test('amount only 0.01 birr off is rejected',()=>{
   assert.equal(assess({amount:1000.01}).eligible,false);

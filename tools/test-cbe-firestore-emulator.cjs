@@ -224,3 +224,23 @@ test('assigned admin saves multiple winner awards atomically without changing le
   assert.deepEqual((await ref.get()).data().awards,['Only remaining award']);
   assert.equal((await audit()).size,4);
 });
+
+// The final atomic guard must agree with the worker for delayed receipts.
+test('five-hour delayed receipt after cutover allocates a ticket and permanent claim',async()=>{
+  const lotteryId='emul-delayed',reference='FTEMULATORDELAY19',id='delayed-a';
+  const previous=process.env.LOTTERY_CBE_AUTO_APPROVAL_START_AT;
+  const delayedBankTime=new Date(now-5*3600000).toISOString();
+  try{
+    process.env.LOTTERY_CBE_AUTO_APPROVAL_START_AT=new Date(now-24*3600000).toISOString();
+    await setup(lotteryId,[[id,reference]]);
+    const q=db.collection('autoPaymentQueue').doc(id);
+    await q.update({'verifiedEvidence.payment.transactionDate':new Date(now+3600000).toISOString()});
+    await assert.rejects(run(id,lotteryId,reference,{transactionDate:new Date(now+3600000).toISOString()}),/guard did not pass/);
+    await q.update({'verifiedEvidence.payment.transactionDate':delayedBankTime});
+    const result=await run(id,lotteryId,reference,{transactionDate:delayedBankTime});
+    assert.equal(result.reference,reference);
+    assert.equal((await rows('tickets',lotteryId)).length,1);
+    assert.equal((await db.collection('paymentClaims').doc(makePaymentClaimId(reference)).get()).exists,true);
+    await assert.rejects(run(id,lotteryId,reference,{transactionDate:delayedBankTime}),/already been reviewed/);
+  }finally{process.env.LOTTERY_CBE_AUTO_APPROVAL_START_AT=previous;}
+});

@@ -196,7 +196,7 @@ async function approveRequest(db, caller, profile, requestId, requestedLotteryId
         activationSnap?.data()?.account===String(autoGuard.account) &&
         nameKey(configured.holderName)===nameKey(autoGuard.receiveName) &&
         Number.isFinite(createdAt) && Number.isFinite(paidAt) &&
-        paidAt>=createdAt-30*60000 && paidAt<=createdAt+30*60000 &&
+        paidAt<=Date.now()+5*60000 &&
         Date.now()-guardTime>=0 && Date.now()-guardTime<MAX_AGE_MS;
       if(!valid)throw Object.assign(new Error('CBE auto approval guard did not pass; send to manual review.'),{statusCode:409});
     }
