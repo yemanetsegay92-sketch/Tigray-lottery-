@@ -1,6 +1,8 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
+const {readFileSync}=require('node:fs');
+const {runInNewContext}=require('node:vm');
 const {adminTenantId,verifyAdminIdentity,requireAdminIsolation}=require('../lib/admin-auth');
 const {blocksPublicAdminEmail}=require('../functions/admin-recovery-policy');
 
@@ -45,4 +47,35 @@ test('customer password recovery remains available while public admin password a
   assert.equal(blocksPublicAdminEmail({emailType,resource:'projects/fixture'},tenant),false);
  }
  assert.equal(blocksPublicAdminEmail({emailType:'VERIFY_EMAIL',data:{tenantId:tenant}},tenant),false);
+});
+
+test('supervised password recovery is MFA-gated, tenant-scoped, and leaves the backup factor intact',async()=>{
+ const changes=[];
+ const profiles={operator:{role:'generalAdmin'},target:{role:'lotteryAdmin',displayName:'Synthetic Admin'}};
+ const db={collection:name=>({doc:id=>({get:async()=>name==='securityConfiguration'?
+  {exists:true,data:()=>({tenantId:tenant})}:{exists:!!profiles[id],data:()=>profiles[id]}}),
+  add:async event=>changes.push(['audit',event.action,event.targetUserId])})};
+ const scoped={verifyIdToken:async token=>({uid:'operator',auth_time:Math.floor(Date.now()/1000),
+  firebase:{tenant,sign_in_second_factor:token==='with-factor'?'totp':undefined}}),
+  getUserByEmail:async()=>({uid:'target',multiFactor:{enrolledFactors:['backup']}}),
+  updateUser:async(uid,patch)=>changes.push(['update',uid,Object.keys(patch).join(',')]),
+  revokeRefreshTokens:async uid=>changes.push(['revoke',uid])};
+ const base=new Proxy({tenantManager:()=>({authForTenant:id=>{assert.equal(id,tenant);return scoped;}})},
+  {get(target,key){assert.equal(key,'tenantManager');return target[key];}});
+ const module={exports:{}};
+ runInNewContext(readFileSync('api/admin/reset-password.js','utf8'),{module,console:{error(){}},require:specifier=>({
+  '../telegram/_lib':{adminDb:()=>db},'firebase-admin/auth':{getAuth:()=>base},
+  '../../lib/admin-auth':{verifyAdminIdentity}
+ }[specifier])});
+ async function reset(token){
+  let status;
+  await module.exports({method:'POST',headers:{authorization:'Bearer '+token},
+   body:{email:'admin@example.test',password:'synthetic-password-example'}},
+   {status(code){status=code;return this;},json(){return this;}});
+  return status;
+ }
+ assert.equal(await reset('no-factor'),403);
+ assert.deepEqual(changes,[]);
+ assert.equal(await reset('with-factor'),200);
+ assert.deepEqual(changes,[['update','target','password'],['revoke','target'],['audit','resetLotteryAdminPassword','target']]);
 });

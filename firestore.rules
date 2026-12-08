@@ -33,10 +33,10 @@ service cloud.firestore {
     function adminPolicy(){ return /databases/$(database)/documents/securityConfiguration/adminAuth; }
     function authTenant(){ return request.auth.token.get('firebase', {}).get('tenant', null); }
     function adminIdentity(){
-      return signed() && ((!exists(adminPolicy()) && authTenant() == null) ||
-        (exists(adminPolicy()) && authTenant() is string &&
-         authTenant() == get(adminPolicy()).data.tenantId &&
-         request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) == 'totp'));
+      return signed() && (exists(adminPolicy()) ?
+        (authTenant() is string && authTenant() == get(adminPolicy()).data.tenantId &&
+         request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) == 'totp') :
+        authTenant() == null);
     }
     function isGeneral(){ return adminIdentity() && profile().role == 'generalAdmin'; }
     function isLotteryAdmin(){ return adminIdentity() && profile().role == 'lotteryAdmin'; }
@@ -44,8 +44,8 @@ service cloud.firestore {
       return signed() && authTenant() == null && !exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
     function managesLottery(id){
-      return isGeneral() ||
-        (isLotteryAdmin() && profile().lotteryIds is list && id in profile().lotteryIds);
+      return adminIdentity() && (profile().role == 'generalAdmin' ||
+        (profile().role == 'lotteryAdmin' && profile().lotteryIds is list && id in profile().lotteryIds));
     }
 
     // ===============================================================
@@ -176,6 +176,11 @@ service cloud.firestore {
         'drawnNumber', 'drawDigits', 'drawnAt', 'drawnBy'
       ]);
     }
+    function canUpdateLottery(id) {
+      let admin = profile();
+      return admin.role == 'generalAdmin' ? generalAdminUpdateOnly() :
+        (admin.role == 'lotteryAdmin' && admin.lotteryIds is list && id in admin.lotteryIds && lotteryAdminUpdateOnly());
+    }
     function isValidUser(data) {
       return data.keys().hasAll(['role']) &&
         data.keys().hasOnly([
@@ -230,9 +235,7 @@ service cloud.firestore {
       // Public catalogue/payment instructions are an explicit product requirement.
       allow read: if true;
       allow create: if isGeneral() && isValidLotteryCreate(request.resource.data);
-      allow update: if isValidLotteryUpdate() &&
-        ((isGeneral() && generalAdminUpdateOnly()) ||
-          (isLotteryAdmin() && managesLottery(lotteryId) && lotteryAdminUpdateOnly()));
+      allow update: if adminIdentity() && canUpdateLottery(lotteryId) && isValidLotteryUpdate();
       // Deletion is performed only by the resumable Admin SDK cleanup path.
       allow delete: if false;
     }
