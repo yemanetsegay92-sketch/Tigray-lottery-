@@ -17,13 +17,22 @@ module.exports = async (req, res) => {
     if (!idToken) return res.status(401).json({ ok: false, error: 'Missing Firebase ID token.' });
 
     const db = adminDb();
-    const { caller, auth:adminAuth } = await verifyAdminIdentity(db,getAuth(),idToken,{maxAge:15*60});
+    const { caller, auth:adminAuth, tenantId } = await verifyAdminIdentity(db,getAuth(),idToken,{maxAge:15*60});
     const callerSnap = await db.collection('users').doc(caller.uid).get();
     if (!callerSnap.exists || callerSnap.data().role !== 'generalAdmin') {
-      return res.status(403).json({ ok: false, error: 'Only General Admin can reset a Lottery Admin password.' });
+      return res.status(403).json({ ok: false, error: 'General Admin access is required.' });
     }
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    if(body.action==='provision-lottery-admin'){
+      if(!tenantId)return res.status(403).json({ok:false,error:'Administrator tenant provisioning is not configured.'});
+      if(process.env.VERCEL_ENV!=='production'&&!require('../../lib/wallet-runtime-policy').isolatedTarget())
+        return res.status(403).json({ok:false,error:'Administrator provisioning is disabled in Preview.'});
+      res.setHeader('Cache-Control','no-store');
+      const {provisionLotteryAdmin}=require('../../lib/admin-provisioning');
+      return res.status(201).json({ok:true,...await provisionLotteryAdmin(db,adminAuth,caller.uid,body)});
+    }
+    if(body.action!=null&&body.action!=='reset-password')return res.status(400).json({ok:false,error:'Unknown administrator action.'});
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     if (!email || password.length < 12 || password.length > 128) {

@@ -1,6 +1,6 @@
 import { auth, db, tenantId } from './firebase-admin-browser.js';
 import { signInWithEmailAndPassword, onAuthStateChanged, setPersistence, browserSessionPersistence, signOut,
- getMultiFactorResolver, multiFactor, TotpMultiFactorGenerator, sendEmailVerification } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+ getMultiFactorResolver, multiFactor, TotpMultiFactorGenerator, sendEmailVerification, updatePassword } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
 const $=id=>document.getElementById(id);
 const form=$('loginForm'),msg=$('message');
@@ -40,6 +40,20 @@ async function enroll(user,backup){
     msg.textContent='Authenticator added. Sign in again with your password and an authenticator code.';
   });
 }
+function changePassword(user){
+  msg.textContent='Choose a new password with at least 16 characters.';
+  const password=document.createElement('input');
+  password.type='password';password.autocomplete='new-password';password.maxLength=128;
+  password.setAttribute('aria-label','New administrator password');
+  const notice=document.createElement('p');notice.setAttribute('role','status');
+  msg.append(password,action('Change password',async()=>{
+    const value=password.value;password.value='';
+    if(value.length<16){notice.textContent='Use at least 16 characters.';return;}
+    try{await updatePassword(user,value);await signOut(auth);form.hidden=false;msg.textContent='Password changed. Sign in again with your authenticator.';}
+    catch{notice.textContent='Password was not changed. Sign in again with your authenticator and retry.';}
+  }),notice);
+  password.focus();
+}
 async function routeUser(u){
   if(tenantId&&u.tenantId!==tenantId){await signOut(auth);throw new Error('Sign in to the administrator tenant.');}
   if(tenantId&&(await u.getIdTokenResult()).claims.firebase?.sign_in_second_factor!=='totp'){
@@ -61,7 +75,8 @@ async function routeUser(u){
   if(!tenantId||!manageMfa){location.href=destination;return;}
   form.hidden=true;
   msg.textContent='Add an authenticator kept on a separate device for recovery.';
-  msg.append(action('Add backup authenticator',()=>enroll(u,true)),action('Back to dashboard',()=>{location.href=destination;}));
+  msg.append(action('Add backup authenticator',()=>enroll(u,true)),action('Change password',()=>changePassword(u)),
+    action('Back to dashboard',()=>{location.href=destination;}));
 }
 function challenge(error){
   const resolver=getMultiFactorResolver(auth,error);
