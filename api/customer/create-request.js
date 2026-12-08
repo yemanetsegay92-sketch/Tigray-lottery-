@@ -7,6 +7,7 @@ const { BUCKET: PRIVATE_BUCKET, TYPES, POLICY_TTL_MS, FINISH_TTL_MS, signToken, 
 const { adminDb, validateTelegramInitData, FieldValue } = require('../telegram/_lib');
 const { usesAutomaticApproval } = require('../../lib/lottery-approval-mode');
 const { assertReasonableBody, enforcePublicPurchaseLimit } = require('../../lib/public-purchase-guard');
+const { adminTenantId, requireAdminIsolation } = require('../../lib/admin-auth');
 
 const BUCKET = 'tigiray-lottery.firebasestorage.app';
 
@@ -34,11 +35,11 @@ async function authenticateCustomer(req){
   // Initialize the default Admin app before obtaining its Authentication service.
   adminDb();
   const auth=await getAuth().verifyIdToken(token,true);
+  if(auth.firebase?.tenant!=null)
+    throw Object.assign(new Error('Only customer authentication can access wallets.'),{statusCode:403});
   const age=Math.floor(Date.now()/1000)-Number(auth.auth_time||0);
   if(!Number.isFinite(age)||age<0||age>12*60*60)
     throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});
-  // Firebase Auth is shared by the current deployment, so the server-owned
-  // admin directory is the authoritative exclusion list for customer APIs.
   const adminProfile=await adminDb().collection('users').doc(auth.uid).get();
   if(adminProfile.exists&&['generalAdmin','lotteryAdmin'].includes(adminProfile.data()?.role))
     throw Object.assign(new Error('Administrator identities cannot access customer wallets.'),{statusCode:403});
@@ -50,8 +51,9 @@ async function handleWalletAction(req,res,body){
   const wallet=require('../../lib/wallet-core');
   const {registerCustomer,createDepositRequest,purchaseWithWallet,COMPANY_ID}=wallet;
   if(body.action==='wallet-status'){
-    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities();
-    const receiver=await require('../../lib/wallet-company-config').readReceiver(adminDb());
+    const db=adminDb();
+    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities(process.env,!!await adminTenantId(db));
+    const receiver=await require('../../lib/wallet-company-config').readReceiver(db);
     return res.status(200).json({ok:true,capabilities:{
       registration:capabilities.registration,
       deposits:capabilities.deposit&&receiver.configured,
@@ -62,9 +64,9 @@ async function handleWalletAction(req,res,body){
     'wallet-register':'registration','wallet-authorize-receipt-upload':'deposit',
     'wallet-deposit':'deposit','wallet-purchase':'purchase'
   }[body.action];
-  if(capability)require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
+  const target=capability?require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability):null;
   const auth=await authenticateCustomer(req),db=adminDb();
-  if(capability)require('../../lib/wallet-runtime-policy').assertWalletPilotCustomer(auth);
+  if(target?.target==='production')await requireAdminIsolation(db);
   if(body.action==='wallet-authorize-receipt-upload'){
     return authorizeWalletReceiptUpload(auth,body,res);
   }

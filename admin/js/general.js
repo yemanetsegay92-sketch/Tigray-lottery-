@@ -1,5 +1,5 @@
 import { expandApprovedTicketRows, ticketRowsToCsv, ticketRowsToTsv } from './ticketRows.mjs';
-import { db, auth, createSecondaryAuth } from '../../firebase.js';
+import { db, auth, createSecondaryAuth, tenantId } from './firebase-admin-browser.js';
 import { onAuthStateChanged, signOut, createUserWithEmailAndPassword, updateProfile, signOut as authSignOut } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { collection, getDocs, doc, getDoc, addDoc, updateDoc, setDoc, writeBatch, serverTimestamp, query, where, limit, getCountFromServer, arrayUnion } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
 
@@ -249,6 +249,7 @@ async function findAdminByEmail(email){
 async function setAdminMessage(text,ok=false){$('adminMessage').innerHTML=`<div class="${ok?'success':'error'}">${esc(text)}</div>`;}
 
 async function createNewLotteryAdmin({email,password,displayName,lotteryId}){
+  if(tenantId)throw new Error('Provision tenant administrators through the approved administrator account runbook.');
   const existing=await findAdminByEmail(email);
   if(existing)throw new Error('This email is already a Lottery Admin. Use “Assign another lottery” below instead.');
   let secondaryAuth;

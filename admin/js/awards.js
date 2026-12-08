@@ -1,4 +1,4 @@
-import { db, auth } from '../../firebase.js';
+import { db, auth } from './firebase-admin-browser.js';
 import { collection, doc, getDocs, query, where, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

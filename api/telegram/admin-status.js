@@ -1,5 +1,6 @@
 const { adminDb } = require('./_lib');
 const { getAuth } = require('firebase-admin/auth');
+const { verifyAdminIdentity } = require('../../lib/admin-auth');
 
 module.exports = async (req,res)=>{
   if(req.method!=='GET') return res.status(405).json({ok:false,error:'Method not allowed'});
@@ -7,7 +8,7 @@ module.exports = async (req,res)=>{
     const authz=req.headers.authorization||'';
     if(!authz.startsWith('Bearer ')) return res.status(401).json({ok:false,error:'Missing Firebase ID token.'});
     const db=adminDb();
-    const uid=(await getAuth().verifyIdToken(authz.slice(7))).uid;
+    const {caller:{uid}}=await verifyAdminIdentity(db,getAuth(),authz.slice(7));
     const p=await db.collection('users').doc(uid).get();
     if(!p.exists || p.data().role!=='lotteryAdmin') return res.status(403).json({ok:false,error:'Only a Lottery Admin can use this endpoint.'});
     const d=p.data();
@@ -15,6 +16,6 @@ module.exports = async (req,res)=>{
     return res.status(200).json({ok:true,connected,username:d.telegramUsername||'',firstName:d.telegramFirstName||'',bot:d.telegramBot||'admin'});
   }catch(e){
     console.error(e);
-    return res.status(500).json({ok:false,error:e.message});
+    return res.status(e.statusCode||500).json({ok:false,error:e.statusCode?e.message:'Could not read Telegram status.'});
   }
 };

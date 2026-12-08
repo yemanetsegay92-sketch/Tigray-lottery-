@@ -1,9 +1,17 @@
 'use strict';
 
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { defineSecret } = require('firebase-functions/params');
+const { defineSecret, defineString } = require('firebase-functions/params');
+const { beforeEmailSent, HttpsError } = require('firebase-functions/v2/identity');
 const logger = require('firebase-functions/logger');
 const { dispatchQueuedCbePayment } = require('./dispatch');
+const { blocksPublicAdminEmail } = require('./admin-recovery-policy');
+
+const administratorTenant=defineString('ADMIN_AUTH_TENANT_ID');
+exports.blockPublicAdminRecovery=beforeEmailSent(event=>{
+  if(blocksPublicAdminEmail(event,administratorTenant.value()))
+    throw new HttpsError('permission-denied','Use the administrator recovery process.');
+});
 
 // Must contain the SAME value as the production Vercel secret. Never expose
 // this value to browsers, GitHub Actions logs, or source code.

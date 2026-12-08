@@ -155,6 +155,9 @@ const server=http.createServer(async(req,res)=>{
    return res.end('window.Telegram=undefined;');
   }
   if(url.pathname==='/api/customer/create-request'&&req.method==='POST')return await api(req,res,'../../api/customer/create-request');
+  if(url.pathname==='/api/admin/approvals'&&req.method==='GET'&&url.searchParams.get('adminAuth')==='1'){
+   req.query={adminAuth:'1'};return await require('../../api/admin/approvals')(req,adapt(res));
+  }
   if(url.pathname==='/api/admin/approvals'&&req.method==='POST')return await api(req,res,'../../api/admin/approvals');
   if(!['GET','HEAD'].includes(req.method))return json(res,405,{ok:false,error:'Local route not enabled.'});
   const file=staticPath(url.pathname);

@@ -72,6 +72,27 @@ test('customers can read only their own financial records and no client can chan
  await assertFails(getDoc(doc(unassigned.firestore(),'walletAccounts','tigray-lottery_buyer-1')));
  await assertFails(getDoc(doc(anonymous.firestore(),'depositRequests','deposit-1')));
 });
+test('tenant cutover requires TOTP for admin access without changing stored identities',async()=>{
+ const contextFor=(uid,firebase)=>testEnv.authenticatedContext(uid,{firebase});
+ const totp={tenant:'admin-tenant',sign_in_second_factor:'totp',sign_in_provider:'password',identities:{}};
+ const config=context=>doc(context.firestore(),'securityConfiguration','adminAuth');
+ await testEnv.withSecurityRulesDisabled(context=>setDoc(config(context),{tenantId:'admin-tenant'}));
+ try{
+  const migrated=contextFor('admin-1',totp);
+  const scoped=contextFor('lottery-1',totp);
+  await assertSucceeds(getDoc(doc(migrated.firestore(),'users','admin-1')));
+  await assertSucceeds(getDoc(doc(scoped.firestore(),'ticketRequests','req-1')));
+  for(const forbidden of [general,contextFor('admin-1',{...totp,sign_in_second_factor:'phone'}),
+   contextFor('admin-1',{...totp,tenant:'different-tenant'}),contextFor('buyer-1',totp)]){
+   await assertFails(getDoc(doc(forbidden.firestore(),'ticketRequests','req-1')));
+  }
+  await assertFails(getDoc(doc(scoped.firestore(),'walletAccounts','tigray-lottery_lottery-1')));
+  await assertSucceeds(getDoc(doc(buyer.firestore(),'walletAccounts','tigray-lottery_buyer-1')));
+  await assertFails(setDoc(config(migrated),{tenantId:'different-tenant'}));
+ }finally{
+  await testEnv.withSecurityRulesDisabled(context=>deleteDoc(config(context)));
+ }
+});
 test('Lottery Admin identities cannot use overlapping customer wallet records',async()=>{
  await assertFails(getDoc(doc(assigned.firestore(),'customerProfiles','lottery-1')));
  await assertFails(getDoc(doc(assigned.firestore(),'walletAccounts','tigray-lottery_lottery-1')));

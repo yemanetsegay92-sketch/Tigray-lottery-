@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { adminDb, telegram, telegramMiniAppUrl, escapeHtml, Timestamp, FieldValue } = require('./_lib');
 const { getAuth } = require('firebase-admin/auth');
+const { verifyAdminIdentity } = require('../../lib/admin-auth');
 
 const COLLECTION = 'buyerNotificationQueue';
 const MAX_BATCH = 100;
@@ -127,7 +128,7 @@ module.exports = async (req, res) => {
     }
     const authHeader = String(req.headers.authorization || '');
     if (!authHeader.startsWith('Bearer ')) return res.status(401).json({ ok: false, error: 'Authentication required.' });
-    const identity = await getAuth().verifyIdToken(authHeader.slice(7));
+    const {caller:identity} = await verifyAdminIdentity(db,getAuth(),authHeader.slice(7));
     const profileSnap = await db.collection('users').doc(identity.uid).get();
     const profile = profileSnap.exists ? profileSnap.data() : {};
     if (!['generalAdmin', 'lotteryAdmin'].includes(profile.role)) {
@@ -149,6 +150,6 @@ module.exports = async (req, res) => {
     return res.status(200).json({ ok: true, ...result });
   } catch (error) {
     console.error('notify-buyer error', error);
-    return res.status(500).json({ ok: false, error: 'Could not process buyer notification.' });
+    return res.status(error.statusCode||500).json({ ok: false, error: error.statusCode?error.message:'Could not process buyer notification.' });
   }
 };

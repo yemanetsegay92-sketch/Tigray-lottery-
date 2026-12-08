@@ -30,10 +30,18 @@ service cloud.firestore {
     // ===============================================================
     function signed(){ return request.auth != null; }
     function profile(){ return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isGeneral(){ return signed() && profile().role == 'generalAdmin'; }
-    function isLotteryAdmin(){ return signed() && profile().role == 'lotteryAdmin'; }
+    function adminPolicy(){ return /databases/$(database)/documents/securityConfiguration/adminAuth; }
+    function authTenant(){ return request.auth.token.get('firebase', {}).get('tenant', null); }
+    function adminIdentity(){
+      return signed() && ((!exists(adminPolicy()) && authTenant() == null) ||
+        (exists(adminPolicy()) && authTenant() is string &&
+         authTenant() == get(adminPolicy()).data.tenantId &&
+         request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) == 'totp'));
+    }
+    function isGeneral(){ return adminIdentity() && profile().role == 'generalAdmin'; }
+    function isLotteryAdmin(){ return adminIdentity() && profile().role == 'lotteryAdmin'; }
     function isCustomerIdentity(){
-      return signed() && !exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      return signed() && authTenant() == null && !exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
     function managesLottery(id){
       return isGeneral() ||
@@ -305,7 +313,7 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if signed() && (request.auth.uid == userId || isGeneral());
+      allow read: if adminIdentity() && (request.auth.uid == userId || isGeneral());
       allow create: if isGeneral() && isValidUser(request.resource.data) &&
         request.resource.data.role == 'lotteryAdmin' &&
         request.resource.data.keys().hasAll(['lotteryIds', 'displayName', 'email', 'createdAt']);
