@@ -64,6 +64,7 @@ async function handleWalletAction(req,res,body){
   }[body.action];
   if(capability)require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
   const auth=await authenticateCustomer(req),db=adminDb();
+  if(capability)require('../../lib/wallet-runtime-policy').assertWalletPilotCustomer(auth);
   if(body.action==='wallet-authorize-receipt-upload'){
     return authorizeWalletReceiptUpload(auth,body,res);
   }
