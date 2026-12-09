@@ -96,6 +96,7 @@ const sandbox = {
     if (spec==='firebase-admin/auth') return {getAuth:()=>({verifyIdToken:async token=>({uid:token,auth_time:Math.floor(Date.now()/1000)})})};
     if (spec==='firebase-admin/storage') return {getStorage:()=>({bucket:()=>({getFiles:async()=>[[]]})})};
     if(spec==='../../lib/admin-payment-review')return require('../lib/admin-payment-review');
+    if(spec==='../../lib/admin-auth')return require('../lib/admin-auth');
     throw new Error('Unexpected require: '+spec);
   }
 };

@@ -8,6 +8,7 @@ let saved = null;
 const originalLoad = Module._load;
 const fakeDb = {
   collection(name) {
+    if (name === 'securityConfiguration') return {doc:()=>({get:async()=>({exists:false})})};
     if (name === 'users') return { doc: () => ({ get: async () => ({
       exists: true, data: () => ({ role, lotteryIds: lotteries })
     }) }) };

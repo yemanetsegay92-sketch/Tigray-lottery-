@@ -6,7 +6,8 @@ const { getAuth } = require('firebase-admin/auth');
 const { BUCKET: PRIVATE_BUCKET, TYPES, POLICY_TTL_MS, FINISH_TTL_MS, signToken, receiptPath, verifyToken, validateStagedFile, sha256: proofHash } = require('./_receipt-upload');
 const { adminDb, validateTelegramInitData, FieldValue } = require('../telegram/_lib');
 const { usesAutomaticApproval } = require('../../lib/lottery-approval-mode');
-const { assertReasonableBody, enforcePublicPurchaseLimit } = require('../../lib/public-purchase-guard');
+const { assertReasonableBody, enforcePublicPurchaseLimit, readVercelClientIp } = require('../../lib/public-purchase-guard');
+const { adminRecoveryVerified, requireAdminIsolation } = require('../../lib/admin-auth');
 
 const BUCKET = 'tigiray-lottery.firebasestorage.app';
 
@@ -34,11 +35,11 @@ async function authenticateCustomer(req){
   // Initialize the default Admin app before obtaining its Authentication service.
   adminDb();
   const auth=await getAuth().verifyIdToken(token,true);
+  if(auth.firebase?.tenant!=null)
+    throw Object.assign(new Error('Only customer authentication can access wallets.'),{statusCode:403});
   const age=Math.floor(Date.now()/1000)-Number(auth.auth_time||0);
   if(!Number.isFinite(age)||age<0||age>12*60*60)
     throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});
-  // Firebase Auth is shared by the current deployment, so the server-owned
-  // admin directory is the authoritative exclusion list for customer APIs.
   const adminProfile=await adminDb().collection('users').doc(auth.uid).get();
   if(adminProfile.exists&&['generalAdmin','lotteryAdmin'].includes(adminProfile.data()?.role))
     throw Object.assign(new Error('Administrator identities cannot access customer wallets.'),{statusCode:403});
@@ -50,8 +51,9 @@ async function handleWalletAction(req,res,body){
   const wallet=require('../../lib/wallet-core');
   const {registerCustomer,createDepositRequest,purchaseWithWallet,COMPANY_ID}=wallet;
   if(body.action==='wallet-status'){
-    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities();
-    const receiver=await require('../../lib/wallet-company-config').readReceiver(adminDb());
+    const db=adminDb();
+    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities(process.env,await adminRecoveryVerified(db));
+    const receiver=await require('../../lib/wallet-company-config').readReceiver(db);
     return res.status(200).json({ok:true,capabilities:{
       registration:capabilities.registration,
       deposits:capabilities.deposit&&receiver.configured,
@@ -62,8 +64,9 @@ async function handleWalletAction(req,res,body){
     'wallet-register':'registration','wallet-authorize-receipt-upload':'deposit',
     'wallet-deposit':'deposit','wallet-purchase':'purchase'
   }[body.action];
-  if(capability)require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
+  const target=capability?require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability):null;
   const auth=await authenticateCustomer(req),db=adminDb();
+  if(target?.target==='production')await requireAdminIsolation(db);
   if(body.action==='wallet-authorize-receipt-upload'){
     return authorizeWalletReceiptUpload(auth,body,res);
   }
@@ -212,6 +215,21 @@ module.exports = async (req, res) => {
     const body = readBody(req);
     res.setHeader('Cache-Control','no-store');
     assertReasonableBody(req, body);
+    if(body.action==='customer-password-reset'){
+      const {normalizedRecoveryEmail,enqueueCustomerRecovery}=require('../../functions/customer-password-recovery');
+      const email=normalizedRecoveryEmail(body.email);
+      if(!email||Object.keys(body).length!==2)return res.status(400).json({ok:false,error:'Enter a valid customer email.'});
+      const local=process.env.LOCAL_EMULATOR_ONLY==='true';
+      if(local)require('../../lib/local-emulator-guard').assertLocalEmulatorEnvironment();
+      const ip=local?req.socket.remoteAddress:readVercelClientIp(req);
+      const pepper=process.env.CUSTOMER_RECOVERY_RATE_LIMIT_PEPPER||'';
+      if((!local&&process.env.VERCEL_ENV!=='production')||process.env.CUSTOMER_PASSWORD_RECOVERY_ENABLED!=='true'||
+         !ip||Buffer.byteLength(pepper)<32)
+        return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'});
+      try{await enqueueCustomerRecovery(adminDb(),{email,ip,pepper});}
+      catch{ return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'}); }
+      return res.status(202).json({ok:true});
+    }
     if(String(body.action||'').startsWith('wallet-'))return await handleWalletAction(req,res,body);
     if(body.action==='purchase-evidence-policy'){
       const lotteryId=String(body.lotteryId||'').trim();

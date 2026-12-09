@@ -4,7 +4,7 @@ const fs=require('node:fs'),vm=require('node:vm');const {createRequire}=require(
 const filename=require.resolve('../api/admin/approvals');const realRequire=createRequire(filename);
 function harness(environment,profile={role:'lotteryAdmin',lotteryIds:['assigned']}){
  let dbCalls=0,reviews=0;const module={exports:{}};
- const db={collection:name=>({doc:id=>({get:async()=>({exists:true,data:()=>profile})})})};
+ const db={collection:name=>({doc:id=>({get:async()=>({exists:name!=='securityConfiguration',data:()=>profile})})})};
  vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,exports:module.exports,process:{env:{VERCEL_ENV:environment}},Buffer,console,
  require:spec=>{
   if(spec==='../telegram/_lib')return {adminDb:()=>{dbCalls++;return db},FieldValue:{}};

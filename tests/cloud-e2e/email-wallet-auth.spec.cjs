@@ -105,9 +105,22 @@ test.describe.serial('verified email customer wallet authentication',()=>{
   expect(codes.some(item=>item.email===EMAIL&&(item.requestType==='PASSWORD_RESET'||item.mode==='PASSWORD_RESET'))).toBe(false);
   await page.getByRole('button',{name:'Send reset link'}).click();
   await expect(page.locator('#walletMessage')).toContainText(/password reset link will be sent/i);
-  expect(await latestCode(request,EMAIL,'PASSWORD_RESET')).toBeTruthy();
+  const reset=await latestCode(request,EMAIL,'PASSWORD_RESET');
+  const resetCode=new URL(reset.oobLink).searchParams.get('oobCode');
+  expect(resetCode).toBeTruthy();
+  const replacement='ReplacementEmail!2026';
+  await page.evaluate(async({resetCode,replacement})=>{
+   const {auth}=await import('/firebase.js');
+   const {confirmPasswordReset}=await import('/__local/firebase-auth.js');
+   await confirmPasswordReset(auth,resetCode,replacement);
+  },{resetCode,replacement});
 
   await page.getByRole('button',{name:'Back to sign in'}).click();
+  await page.locator('#loginEmail').fill(EMAIL);
+  await page.locator('#loginPassword').fill(replacement);
+  await page.getByRole('button',{name:'Sign in'}).click();
+  await expect(page.locator('#walletDashboard')).toBeVisible();
+  await page.locator('#walletSignOut').click();
   await page.getByRole('button',{name:'Register now'}).click();
   await page.locator('#emailFullName').fill('Duplicate Customer');
   await page.locator('#registerEmail').fill(EMAIL);

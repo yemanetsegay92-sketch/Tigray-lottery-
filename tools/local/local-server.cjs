@@ -26,9 +26,24 @@ Object.assign(process.env,{
  WALLET_STAGING_MUTATIONS_ENABLED:'false',CBE_WALLET_RECEIVING_ACCOUNT:'1000000000001',
  CBE_WALLET_RECEIVER_NAME:'Tigray Lottery Local',CHECK_ET_API_KEY:'local-mock-no-charge',
  PAYMENT_PROOF_TOKEN_SECRET:'local-only-synthetic-receipt-token-secret-2026',
+ CUSTOMER_PASSWORD_RECOVERY_ENABLED:'true',
+ CUSTOMER_RECOVERY_RATE_LIMIT_PEPPER:'local-only-synthetic-recovery-rate-limit',
  CHECK_ET_API_URL:`http://${HOST}:${PORT}/mock/checket`
 });
 assertLocalEmulatorEnvironment();
+const {COLLECTION,deliverCustomerRecovery}=require('../../functions/customer-password-recovery');
+const recoveryDb=require('../../api/telegram/_lib').adminDb();
+recoveryDb.collection(COLLECTION).where('state','==','queued').onSnapshot(snapshot=>{
+ for(const job of snapshot.docs)deliverCustomerRecovery(recoveryDb,job.ref,{
+  getDefaultAuth:()=>require('firebase-admin/auth').getAuth(),
+  continueUrl:`http://${HOST}:${PORT}/account.html`,
+  validateLink:link=>{
+   const url=assertLocalUrl(link);
+   if(url.port!=='9099'||url.searchParams.has('tenantId'))throw new Error('Unsafe emulator recovery link.');
+  },
+  sendMail:async()=>{}
+ }).catch(()=>console.error('Local recovery job failed.'));
+},()=>console.error('Local recovery watcher failed.'));
 
 // Local-only private receipt storage. It exercises the production receipt
 // token, MIME/header, copy/finalize and OCR paths without contacting GCS.
@@ -155,6 +170,9 @@ const server=http.createServer(async(req,res)=>{
    return res.end('window.Telegram=undefined;');
   }
   if(url.pathname==='/api/customer/create-request'&&req.method==='POST')return await api(req,res,'../../api/customer/create-request');
+  if(url.pathname==='/api/admin/approvals'&&req.method==='GET'&&url.searchParams.get('adminAuth')==='1'){
+   req.query={adminAuth:'1'};return await require('../../api/admin/approvals')(req,adapt(res));
+  }
   if(url.pathname==='/api/admin/approvals'&&req.method==='POST')return await api(req,res,'../../api/admin/approvals');
   if(!['GET','HEAD'].includes(req.method))return json(res,405,{ok:false,error:'Local route not enabled.'});
   const file=staticPath(url.pathname);

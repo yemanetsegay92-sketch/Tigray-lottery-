@@ -1,5 +1,5 @@
 import { expandApprovedTicketRows, ticketRowsToCsv, ticketRowsToTsv } from './ticketRows.mjs';
-import { db, auth, createSecondaryAuth } from '../../firebase.js';
+import { db, auth, createSecondaryAuth, tenantId } from './firebase-admin-browser.js';
 import { onAuthStateChanged, signOut, createUserWithEmailAndPassword, updateProfile, signOut as authSignOut } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { collection, getDocs, doc, getDoc, addDoc, updateDoc, setDoc, writeBatch, serverTimestamp, query, where, limit, getCountFromServer, arrayUnion } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
 
@@ -251,6 +251,15 @@ async function setAdminMessage(text,ok=false){$('adminMessage').innerHTML=`<div 
 async function createNewLotteryAdmin({email,password,displayName,lotteryId}){
   const existing=await findAdminByEmail(email);
   if(existing)throw new Error('This email is already a Lottery Admin. Use “Assign another lottery” below instead.');
+  if(tenantId){
+    const token=await auth.currentUser.getIdToken();
+    const response=await fetch('/api/admin/reset-password',{method:'POST',cache:'no-store',
+      headers:{'content-type':'application/json',authorization:`Bearer ${token}`},
+      body:JSON.stringify({action:'provision-lottery-admin',email,password,displayName,lotteryId})});
+    const result=await response.json();
+    if(!response.ok||!result.ok)throw new Error(result.error||'Could not provision the Lottery Admin.');
+    return result.uid;
+  }
   let secondaryAuth;
   try{
     secondaryAuth=createSecondaryAuth(`creator_${Date.now()}`);
@@ -262,13 +271,15 @@ async function createNewLotteryAdmin({email,password,displayName,lotteryId}){
   }finally{if(secondaryAuth)try{await authSignOut(secondaryAuth)}catch{}}
 }
 
+if(tenantId)$('adminPassword').minLength=16;
 $('adminForm').addEventListener('submit',async e=>{
   e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;
   try{
     if(!lots.length)throw new Error('Create a lottery first.');
     const lotteryId=$('adminLottery').value,email=$('adminEmail').value.trim().toLowerCase(),password=$('adminPassword').value,displayName=$('adminName').value.trim();
     if(!lotteryId||!email||password.length<6||!displayName)throw new Error('Complete all new-admin fields.');
-    await createNewLotteryAdmin({email,password,displayName,lotteryId});e.target.reset();await renderAdminList();await setAdminMessage('Lottery admin account created and assigned.',true);
+    await createNewLotteryAdmin({email,password,displayName,lotteryId});e.target.reset();await renderAdminList();
+    await setAdminMessage(tenantId?'Lottery Admin created and assigned. Deliver the temporary password securely; the admin must verify their email and enroll an authenticator.':'Lottery admin account created and assigned.',true);
   }catch(err){console.error(err);const msg=err?.code==='auth/email-already-in-use'?'This email already exists in Firebase Authentication. Use “Assign another lottery” if this is an existing Lottery Admin.':(err?.code==='permission-denied'?'Firestore permission denied while saving the admin profile. Make sure the General Admin profile exists and the V6 rules are published.':(err.message||'Could not create lottery admin.'));await setAdminMessage(msg,false)}finally{btn.disabled=false;}
 });
 

@@ -43,6 +43,8 @@ jobs:
           node --check lib/cbe-auto-worker.js
           node --check functions/index.js
           node -e "if (typeof require('./functions').dispatchCbeAutoApproval !== 'function') process.exit(1)"
+          npm ls --prefix functions firebase-functions
+          node -e "const hook = require('./functions').blockPublicAdminRecovery; if (typeof hook !== 'function' || !hook.__endpoint?.blockingTrigger?.eventType?.endsWith('.beforeSendEmail')) process.exit(1)"
       - name: Test existing CBE approval safeguards plus targeted leases
         run: node --test tools/test-cbe-auto-approval.cjs
       - name: Test event dispatcher failure handling

@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { adminDb, FieldValue } = require('../telegram/_lib');
 const { getAuth } = require('firebase-admin/auth');
 const { getStorage } = require('firebase-admin/storage');
+const { adminTenantId, verifyAdminIdentity, requireAdminIsolation } = require('../../lib/admin-auth');
 const { paymentClaimRef, normalizePaymentReference, claimSnapshotStatus, assertClaimFree, createPaymentClaim } = require('../../lib/payment-claims');
 
 function readBearer(req) {
@@ -32,12 +33,7 @@ async function authenticateAdmin(req, db) {
   const token = readBearer(req);
   if (!token) throw Object.assign(new Error('Missing Firebase ID token.'), { statusCode: 401 });
 
-  const caller = await getAuth().verifyIdToken(token,true);
-  const sessionAge=Math.floor(Date.now()/1000)-Number(caller.auth_time||0);
-  if(!Number.isFinite(sessionAge)||sessionAge<0||sessionAge>8*60*60)
-    throw Object.assign(new Error('Administrator session expired. Sign in again.'),{statusCode:401});
-  if(process.env.ADMIN_MFA_ENFORCED==='true'&&!caller.firebase?.sign_in_second_factor)
-    throw Object.assign(new Error('Administrator multi-factor authentication is required.'),{statusCode:403});
+  const {caller} = await verifyAdminIdentity(db,getAuth(),token);
   const callerSnap = await db.collection('users').doc(caller.uid).get();
 
   if (!callerSnap.exists) {
@@ -944,6 +940,11 @@ async function handleAutoCbeWorker(req,res,body={}){
 }
 
 module.exports = async (req, res) => {
+  if(req.method==='GET' && String(req.query?.adminAuth || '')==='1'){
+    res.setHeader('Cache-Control','no-store');
+    try{return res.status(200).json({ok:true,tenantId:await adminTenantId(adminDb())});}
+    catch{return res.status(503).json({ok:false,error:'Administrator authentication is unavailable.'});}
+  }
   if (req.method === 'GET' && String(req.query?.receipt || '') === '1') {
     return servePaymentReceipt(req, res);
   }
@@ -992,9 +993,8 @@ module.exports = async (req, res) => {
       // Explicit Check.et diagnostics for an already submitted wallet deposit.
       // This is NOT an approval path. It never mutates a wallet or payment ledger.
       if(action==='wallet-deposit-diagnose'){
-        if(process.env.VERCEL_ENV!=='production'&&
-           !require('../../lib/wallet-runtime-policy').isolatedTarget(process.env))
-          throw Object.assign(new Error('Wallet Check.et diagnostics are available only on production or an isolated emulator.'),{statusCode:403});
+        const target=require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed('deposit');
+        if(target.target==='production')await requireAdminIsolation(db);
         if(body.confirmProviderCall!==true)
           throw Object.assign(new Error('Confirm the Check.et verification charge before continuing.'),{statusCode:400});
         const depositId=String(body.depositId||'').trim();
@@ -1092,12 +1092,14 @@ module.exports = async (req, res) => {
         const {isolatedTarget}=require('../../lib/wallet-runtime-policy');
         if(!isolatedTarget(process.env)&&process.env.VERCEL_ENV!=='production')
           throw Object.assign(new Error('Wallet receiving-account changes are disabled outside production or an isolated emulator.'),{statusCode:403});
+        if(process.env.VERCEL_ENV==='production')await requireAdminIsolation(db);
         const result=await require('../../lib/wallet-company-config').setReceiver(db,{
           account:body.account,holderName:body.holderName,actorId:caller.uid});
         return res.status(200).json({ok:true,receivingAccount:result});
       }
       const capability={'wallet-deposit-approve':'deposit','wallet-settle':'settlement','wallet-refund':'refund'}[action];
-      require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
+      const target=require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
+      if(target.target==='production')await requireAdminIsolation(db);
       if(action==='wallet-deposit-approve'){
         const depositId=String(body.depositId||''),deposit=await db.collection('depositRequests').doc(depositId).get();
         if(!deposit.exists)throw Object.assign(new Error('Deposit not found.'),{statusCode:404});

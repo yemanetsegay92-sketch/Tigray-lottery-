@@ -1,5 +1,5 @@
 import {auth} from '../firebase.js';
-import {RecaptchaVerifier,signInWithPhoneNumber,onAuthStateChanged,signOut,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail,updateProfile} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+import {RecaptchaVerifier,signInWithPhoneNumber,onAuthStateChanged,signOut,createUserWithEmailAndPassword,signInWithEmailAndPassword,sendEmailVerification,updateProfile} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import {phoneAuthErrorMessage} from './phoneAuthErrors.mjs';
 import {emailAuthErrorMessage} from './emailAuthErrors.mjs';
 const $=id=>document.getElementById(id),esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -61,14 +61,12 @@ $('walletPasswordResetForm').addEventListener('submit', async event => {
  event.preventDefault();
  const email = $('resetEmail').value.trim();
  try {
-  await sendPasswordResetEmail(auth, email, {url: location.origin + '/account.html'});
+  const response=await fetch('/api/customer/create-request',{method:'POST',cache:'no-store',
+    headers:{'content-type':'application/json'},body:JSON.stringify({action:'customer-password-reset',email})});
+  if(!response.ok)throw new Error('Customer password recovery is temporarily unavailable. Please try again later.');
   message('If an account exists for this email, a password reset link will be sent.');
  } catch (error) {
-  if (error.code === 'auth/user-not-found') {
-   message('If an account exists for this email, a password reset link will be sent.');
-  } else {
-   message(emailAuthErrorMessage(error), true);
-  }
+  message(error.message||'Customer password recovery is temporarily unavailable.',true);
  }
 });
 $('checkEmailVerification').addEventListener('click',async()=>{try{await auth.currentUser.reload();await auth.currentUser.getIdToken(true);if(!auth.currentUser.emailVerified)throw new Error('Email is not verified yet. Open the link and try again.');showVerifiedCustomer(auth.currentUser);message('Email verified. You can now create your wallet.');}catch(error){message(error.message,true);}});

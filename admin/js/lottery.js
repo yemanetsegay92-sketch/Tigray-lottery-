@@ -1,7 +1,7 @@
 import {openReview} from './paymentReview.mjs';
 import { TICKET_HEADERS, expandApprovedTicketRows, ticketRowsToTsv, ticketRowsToCsv } from './ticketRows.mjs';
 import { cbeAccounts } from './checketMatchUI.mjs';
-import { db, auth } from '../../firebase.js';
+import { db, auth } from './firebase-admin-browser.js';
 import { onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { collection, getDocs, doc, getDoc, updateDoc, addDoc, query, where, orderBy, limit, getCountFromServer, serverTimestamp } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
 import { phoneHash } from '../../js/phoneHash.js';
