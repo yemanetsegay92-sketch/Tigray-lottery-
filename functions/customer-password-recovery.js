@@ -1,11 +1,11 @@
 'use strict';
 
 const {createHmac}=require('node:crypto');
+const {RESET_PATH,issueRecoveryToken}=require('./customer-recovery-token');
 const COLLECTION='customerPasswordRecoveryJobs';
 const WINDOW_MS=15*60*1000;
 const JOB_LIFE_MS=10*60*1000;
-const CONTINUE_URL='https://www.tigraylottery.com/account.html';
-const ACTION_ORIGIN='https://tigiray-lottery.firebaseapp.com';
+const RECOVERY_ORIGIN='https://www.tigraylottery.com';
 
 function normalizedRecoveryEmail(value){
  if(typeof value!=='string')return '';
@@ -31,15 +31,19 @@ async function enqueueCustomerRecovery(db,{email,ip,pepper,now=Date.now()}){
  });
 }
 
-function validateRecoveryLink(link){
- const url=new URL(link);
- if(url.origin!==ACTION_ORIGIN||url.pathname!=='/__/auth/action'||url.username||url.password||url.hash||
-    url.searchParams.has('tenantId')||url.searchParams.get('mode')!=='resetPassword'||
-    !url.searchParams.get('oobCode')||url.searchParams.get('continueUrl')!==CONTINUE_URL)
-  throw new Error('Unexpected Firebase recovery link.');
+async function reserveRedemption(db,{ip,pepper,now=Date.now()}){
+ const window=Math.floor(now/WINDOW_MS);
+ const id=createHmac('sha256',pepper).update(`customer-recovery:v1:redeem:${window}:${ip}`).digest('hex');
+ const ref=db.collection('customerPasswordRecoveryLimits').doc(id);
+ return db.runTransaction(async transaction=>{
+  const snapshot=await transaction.get(ref),count=snapshot.exists?snapshot.data().count:0;
+  if(!Number.isInteger(count)||count<0||count>=15)return false;
+  transaction.set(ref,{count:count+1,expiresAt:new Date((window+2)*WINDOW_MS)});
+  return true;
+ });
 }
 
-async function deliverCustomerRecovery(db,job,{getDefaultAuth,sendMail,validateLink=validateRecoveryLink,continueUrl=CONTINUE_URL,now=Date.now()}){
+async function deliverCustomerRecovery(db,job,{getDefaultAuth,sendMail,origin=RECOVERY_ORIGIN,now=Date.now()}){
  const email=await db.runTransaction(async transaction=>{
   const snapshot=await transaction.get(job),data=snapshot.data();
   if(data?.state!=='queued')return '';
@@ -52,15 +56,15 @@ async function deliverCustomerRecovery(db,job,{getDefaultAuth,sendMail,validateL
  let state='discarded';
  try{
   const auth=getDefaultAuth();
+  if(auth.tenantId!=null)throw new Error('Recovery requires the default Auth realm.');
   let user;
   try{user=await auth.getUserByEmail(email);}
   catch(error){if(error.code!=='auth/user-not-found')throw error;}
-  if(user&&!user.tenantId&&!user.disabled&&normalizedRecoveryEmail(user.email)===email&&
-     user.providerData?.some(provider=>provider.providerId==='password')&&
-     !(await db.collection('users').doc(user.uid).get()).exists){
-   const link=await auth.generatePasswordResetLink(user.email,{url:continueUrl});
-   validateLink(link);
-   await sendMail(user.email,link,job.id);
+  const token=normalizedRecoveryEmail(user?.email)===email?await issueRecoveryToken(db,user,{now:()=>now}):null;
+  if(token){
+   const url=new URL(RESET_PATH,origin);
+   url.hash=new URLSearchParams({token}).toString();
+   await sendMail(user.email,url.href,job.id);
    state='sent';
   }
  }catch{state='failed';}
@@ -72,8 +76,8 @@ async function sendRecoveryViaResend(email,link,id,{key,from,fetchImpl=fetch}){
  const response=await fetchImpl('https://api.resend.com/emails',{method:'POST',redirect:'error',
   signal:AbortSignal.timeout(10000),headers:{authorization:`Bearer ${key}`,'content-type':'application/json','Idempotency-Key':`customer-reset-${id}`},
   body:JSON.stringify({from,to:[email],subject:'Reset your Tigray Lottery customer password',
-   text:`Use this link to reset your customer password:\n\n${link}\n\nIf you did not request this email, you can ignore it.`})});
+   text:`Use this one-time link to reset your customer password within 10 minutes:\n\n${link}\n\nIf you did not request this email, you can ignore it.`})});
  if(!response.ok)throw new Error('Recovery delivery failed.');
 }
 
-module.exports={COLLECTION,normalizedRecoveryEmail,enqueueCustomerRecovery,deliverCustomerRecovery,validateRecoveryLink,sendRecoveryViaResend};
+module.exports={COLLECTION,normalizedRecoveryEmail,enqueueCustomerRecovery,reserveRedemption,deliverCustomerRecovery,sendRecoveryViaResend};

@@ -72,6 +72,25 @@ test('customers can read only their own financial records and no client can chan
  await assertFails(getDoc(doc(unassigned.firestore(),'walletAccounts','tigray-lottery_buyer-1')));
  await assertFails(getDoc(doc(anonymous.firestore(),'depositRequests','deposit-1')));
 });
+test('customer recovery fences stale sessions without exposing recovery state or hashes',async()=>{
+ const uid='buyer-1';
+ const state=context=>doc(context.firestore(),'customerPasswordRecoveryState',uid);
+ const wallet=context=>doc(context.firestore(),'walletAccounts','tigray-lottery_buyer-1');
+ const old=testEnv.authenticatedContext(uid,{auth_time:120});
+ const fresh=testEnv.authenticatedContext(uid,{auth_time:121});
+ await testEnv.withSecurityRulesDisabled(context=>setDoc(state(context),{status:'redeeming'}));
+ try{
+  await assertFails(getDoc(wallet(fresh)));
+  await testEnv.withSecurityRulesDisabled(context=>setDoc(state(context),{status:'idle',revokedAtSeconds:120}));
+  await assertFails(getDoc(wallet(old)));
+  await assertSucceeds(getDoc(wallet(fresh)));
+  await assertFails(getDoc(state(fresh)));
+  await assertFails(setDoc(state(fresh),{status:'idle'}));
+  await assertFails(setDoc(doc(fresh.firestore(),'customerPasswordRecoveryTokens','fake-hash'),{uid,used:false}));
+ }finally{
+  await testEnv.withSecurityRulesDisabled(context=>deleteDoc(state(context)));
+ }
+});
 test('tenant cutover requires TOTP for admin access without changing stored identities',async()=>{
  const contextFor=(uid,firebase)=>testEnv.authenticatedContext(uid,{firebase});
  const totp={tenant:'admin-tenant',sign_in_second_factor:'totp',sign_in_provider:'password',identities:{}};
