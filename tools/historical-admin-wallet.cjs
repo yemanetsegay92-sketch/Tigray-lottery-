@@ -12,6 +12,19 @@ function isHistoricalWalletReview(review){
 
 const belongs=(row,uid)=>row?.uid===uid&&row?.companyId===company;
 const negativeAmount=row=>(row?.deltaSantim??row?.amountSantim)===-amount;
+const matchingText=(value,other)=>typeof value==='string'&&value.trim().length>0&&value===other;
+
+function linkedReversal(reversal,audit,{depositId,reversalLedgerId,reversalAuditId}){
+ const deterministicId='test_reversal_'+depositId;
+ if(reversalLedgerId===deterministicId&&reversalAuditId===deterministicId){
+  const type='test_balance_reversal';
+  return reversal.type===type&&audit.type===type&&audit.operation===type&&
+   reversal.amountSantim===-amount&&audit.amountSantim===-amount&&
+   matchingText(reversal.actorId,audit.actorId)&&matchingText(reversal.reason,audit.reason)&&
+   [reversal,audit].every(row=>!Object.hasOwn(row,'evidenceId')&&!Object.hasOwn(row,'ledgerId'));
+ }
+ return reversal.evidenceId===reversalAuditId||audit.ledgerId===reversalLedgerId;
+}
 
 async function isReviewedHistoricalWallet(db,uid,review){
  if(!isHistoricalWalletReview(review)||review.uid!==uid)return false;
@@ -37,7 +50,7 @@ async function isReviewedHistoricalWallet(db,uid,review){
  if(credit.type!=='deposit_credit'||credit.depositId!==depositId||credit.amountSantim!==amount||credit.evidenceId!==creditAuditId)return false;
  if(creditAudit.operation!=='deposit_credit'||creditAudit.depositId!==depositId||creditAudit.amountSantim!==amount)return false;
  if(!negativeAmount(reversal)||!negativeAmount(reversalAudit)||reversal.depositId!==depositId||reversalAudit.depositId!==depositId||
-  !(reversal.evidenceId===reversalAuditId||reversalAudit.ledgerId===reversalLedgerId))return false;
+  !linkedReversal(reversal,reversalAudit,review))return false;
  const reference=normalizePaymentReference(deposit.reference),claimId=makePaymentClaimId(reference);
  if(!/^FT[A-Z0-9]{8,30}$/.test(reference)||normalizePaymentReference(creditAudit.reference)!==reference||!claimId)return false;
  const claim=(await db.collection('paymentClaims').doc(claimId).get()).data();

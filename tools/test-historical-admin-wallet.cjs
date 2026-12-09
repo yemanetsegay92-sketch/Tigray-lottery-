@@ -72,3 +72,48 @@ test('nonzero balances, unrelated payment activity, or incomplete reversal evide
   assert.equal(result.blockers.historicalWalletReviewDidNotMatch,1);
  }
 });
+
+function deterministicFixture(){
+ const env=fixture();
+ const id='test_reversal_'+review.depositId;
+ const reversal={uid,companyId,depositId:review.depositId,type:'test_balance_reversal',
+  amountSantim:-10000,actorId:'reviewed-actor',reason:'Reverse the historical test deposit'};
+ delete env.documents.walletLedger.reverse;
+ delete env.documents.walletFinancialAudits['reverse-audit'];
+ env.documents.walletLedger[id]={...reversal};
+ env.documents.walletFinancialAudits[id]={...reversal,operation:'test_balance_reversal'};
+ return {...env,id,review:{...review,reversalLedgerId:id,reversalAuditId:id}};
+}
+
+test('accepts the actual deterministic reversal pair without evidenceId or ledgerId',async()=>{
+ const {documents,db,auth,review}=deterministicFixture();
+ const original=JSON.stringify(documents);
+ const result=await inspectCutover(db,auth,null,review);
+ assert.equal(result.reviewedHistoricalWallets,1);
+ assert.deepEqual(result.blockers,{needTwoGeneralAdministratorsForRecovery:1});
+ assert.equal(JSON.stringify(documents),original);
+});
+
+test('a deterministic ID does not excuse mismatched reversal records or a missing permanent claim',async()=>{
+ const changes=[
+  (docs,id)=>{docs.walletLedger[id].type='some_other_adjustment';},
+  (docs,id)=>{delete docs.walletFinancialAudits[id].type;},
+  (docs,id)=>{docs.walletFinancialAudits[id].operation='some_other_adjustment';},
+  (docs,id)=>{docs.walletFinancialAudits[id].actorId='different-actor';},
+  (docs,id)=>{docs.walletFinancialAudits[id].reason='different reason';},
+  (docs,id)=>{docs.walletLedger[id].reason=docs.walletFinancialAudits[id].reason=' ';},
+  (docs,id)=>{docs.walletLedger[id].amountSantim=-9999;},
+  (docs,id)=>{docs.walletLedger[id].evidenceId='different-audit';},
+  (docs,id,review)=>{
+   docs.walletFinancialAudits['other-id']=docs.walletFinancialAudits[id];
+   delete docs.walletFinancialAudits[id];review.reversalAuditId='other-id';
+  },
+  docs=>{delete docs.paymentClaims[makePaymentClaimId(reference)];}
+ ];
+ for(const change of changes){
+  const {documents,db,auth,id,review}=deterministicFixture();change(documents,id,review);
+  const result=await inspectCutover(db,auth,null,review);
+  assert.equal(result.reviewedHistoricalWallets,0);
+  assert.equal(result.blockers.customerOrPaymentOverlap,1);
+ }
+});
