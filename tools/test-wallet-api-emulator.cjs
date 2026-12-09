@@ -29,9 +29,10 @@ const profiles={
  assigned:{uid:'api-test-assigned'},
  unrelated:{uid:'api-test-unrelated'}
 };
+const syntheticAuthTime=Math.floor(Date.now()/1000);
 const authApi={verifyIdToken:async token=>{
  if(!profiles[token])throw Object.assign(new Error('Invalid test token'),{statusCode:401});
- return {...profiles[token],auth_time:Math.floor(Date.now()/1000)};
+ return {...profiles[token],auth_time:syntheticAuthTime};
 }};
 let providerCalls=0;
 const receiptFiles=new Map();
@@ -114,6 +115,11 @@ function depositBody(uid,reference,amountEtb='100',legalName){return {
  amountEtb,legalName:legalName||profiles[uid].uid,proofUploadToken:syntheticReceipt(uid,reference)
 };}
 let depositId,firstPurchase,secondPurchase;
+test('synthetic token verification preserves its original authentication time across a clock tick',async context=>{
+ const issued=await authApi.verifyIdToken('assigned');
+ context.mock.method(Date,'now',()=>(issued.auth_time+1)*1000);
+ assert.equal((await authApi.verifyIdToken('assigned')).auth_time,issued.auth_time);
+});
 test('wallet status is public but contains only server-authorized capability booleans',async()=>{
  await db.collection('companyWalletConfig').doc('tigray-lottery').set({companyId:'tigray-lottery',bank:'CBE',
   receivingAccount:'1000000000000',receivingHolderName:'Synthetic Company'});

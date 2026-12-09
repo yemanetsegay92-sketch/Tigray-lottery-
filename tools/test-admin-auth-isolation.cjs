@@ -24,6 +24,7 @@ test('administrator sessions require the tenant verifier, revocation check, TOTP
   tenantManager:()=>({authForTenant:target=>{assert.equal(target,tenant);return verifier;}})};
  assert.equal((await verifyAdminIdentity(dbFor(tenant),base,'approved',{now})).caller.uid,caller.uid);
  await assert.rejects(verifyAdminIdentity(dbFor(tenant),base,'revoked',{now}),{statusCode:401});
+ await assert.rejects(verifyAdminIdentity(dbFor(tenant),base,'approved',{now:now-1}),{statusCode:401});
  await assert.rejects(verifyAdminIdentity(dbFor(tenant),base,'approved',{now:now+901,maxAge:900}),{statusCode:401});
  for(const factor of [undefined,'phone']){
   caller.firebase.sign_in_second_factor=factor;
