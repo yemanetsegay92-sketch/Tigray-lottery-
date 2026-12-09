@@ -23,9 +23,9 @@ exports.deliverCustomerPasswordRecovery=onDocumentCreated({
   timeoutSeconds:30,maxInstances:5
 },async event=>{
   if(!event.data)return;
-  if(!getApps().length)initializeApp();
-  await deliverCustomerRecovery(getFirestore(),event.data.ref,{
-    getDefaultAuth:()=>getAuth(),sendMail:(email,link,id)=>sendRecoveryViaResend(email,link,id,{
+  const app=getApps().find(a=>a.name==='[DEFAULT]')||initializeApp();
+  await deliverCustomerRecovery(getFirestore(app),event.data.ref,{
+    getDefaultAuth:()=>getAuth(app),sendMail:(email,link,id)=>sendRecoveryViaResend(email,link,id,{
       key:recoveryMailKey.value(),from:recoveryFrom.value()
     })
   });
