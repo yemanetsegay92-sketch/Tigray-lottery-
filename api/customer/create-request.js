@@ -6,7 +6,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { BUCKET: PRIVATE_BUCKET, TYPES, POLICY_TTL_MS, FINISH_TTL_MS, signToken, receiptPath, verifyToken, validateStagedFile, sha256: proofHash } = require('./_receipt-upload');
 const { adminDb, validateTelegramInitData, FieldValue } = require('../telegram/_lib');
 const { usesAutomaticApproval } = require('../../lib/lottery-approval-mode');
-const { assertReasonableBody, enforcePublicPurchaseLimit } = require('../../lib/public-purchase-guard');
+const { assertReasonableBody, enforcePublicPurchaseLimit, readVercelClientIp } = require('../../lib/public-purchase-guard');
 const { adminRecoveryVerified, requireAdminIsolation } = require('../../lib/admin-auth');
 
 const BUCKET = 'tigiray-lottery.firebasestorage.app';
@@ -215,6 +215,21 @@ module.exports = async (req, res) => {
     const body = readBody(req);
     res.setHeader('Cache-Control','no-store');
     assertReasonableBody(req, body);
+    if(body.action==='customer-password-reset'){
+      const {normalizedRecoveryEmail,enqueueCustomerRecovery}=require('../../functions/customer-password-recovery');
+      const email=normalizedRecoveryEmail(body.email);
+      if(!email||Object.keys(body).length!==2)return res.status(400).json({ok:false,error:'Enter a valid customer email.'});
+      const local=process.env.LOCAL_EMULATOR_ONLY==='true';
+      if(local)require('../../lib/local-emulator-guard').assertLocalEmulatorEnvironment();
+      const ip=local?req.socket.remoteAddress:readVercelClientIp(req);
+      const pepper=process.env.CUSTOMER_RECOVERY_RATE_LIMIT_PEPPER||'';
+      if((!local&&process.env.VERCEL_ENV!=='production')||process.env.CUSTOMER_PASSWORD_RECOVERY_ENABLED!=='true'||
+         !ip||Buffer.byteLength(pepper)<32)
+        return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'});
+      try{await enqueueCustomerRecovery(adminDb(),{email,ip,pepper});}
+      catch{ return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'}); }
+      return res.status(202).json({ok:true});
+    }
     if(String(body.action||'').startsWith('wallet-'))return await handleWalletAction(req,res,body);
     if(body.action==='purchase-evidence-policy'){
       const lotteryId=String(body.lotteryId||'').trim();

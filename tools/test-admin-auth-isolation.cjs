@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const {adminTenantId,verifyAdminIdentity,requireAdminIsolation}=require('../lib/admin-auth');
-const {adminRecoveryEmailDecision,blocksPublicAdminEmail}=require('../functions/admin-recovery-policy');
+const {blocksPublicRecoveryEmail}=require('../functions/admin-recovery-policy');
 
 const tenant='admins-123';
 const now=1_800_000_000;
@@ -42,16 +42,14 @@ test('release cannot use the legacy or malformed Auth policy',async()=>{
  await assert.doesNotReject(requireAdminIsolation(dbFor(tenant,true)));
 });
 
-test('email hook blocks only recovery explicitly scoped by the signed SDK event resource',()=>{
+test('public recovery is blocked even when the SDK event has no tenant information',()=>{
  for(const emailType of ['PASSWORD_RESET','EMAIL_SIGN_IN']){
-  assert.equal(blocksPublicAdminEmail({emailType,resource:{name:`projects/fixture/tenants/${tenant}`}},tenant),true);
-  assert.equal(blocksPublicAdminEmail({emailType,resource:{name:`projects/fixture/tenants/other`}},tenant),false);
-  const projectOnly={emailType,resource:{name:'projects/fixture'},authType:'UNAUTHENTICATED'};
-  assert.equal(adminRecoveryEmailDecision(projectOnly,tenant),'unattributed');
-  assert.equal(blocksPublicAdminEmail(projectOnly,tenant),false);
-  assert.equal(blocksPublicAdminEmail({...projectOnly,data:{tenantId:tenant},tenantId:tenant},tenant),false);
+  assert.equal(blocksPublicRecoveryEmail({emailType,resource:{name:`projects/fixture/tenants/${tenant}`}}),true);
+  assert.equal(blocksPublicRecoveryEmail({emailType,resource:{name:'projects/fixture'},authType:'UNAUTHENTICATED'}),true);
+  assert.equal(blocksPublicRecoveryEmail({emailType}),true);
  }
- assert.equal(blocksPublicAdminEmail({emailType:'VERIFY_EMAIL',resource:{name:`projects/fixture/tenants/${tenant}`}},tenant),false);
+ assert.equal(blocksPublicRecoveryEmail({emailType:'VERIFY_EMAIL'}),false);
+ assert.equal(blocksPublicRecoveryEmail({eventType:'beforeSignIn',data:{tenantId:tenant}}),false);
 });
 
 test('supervised password recovery is MFA-gated, tenant-scoped, and leaves the backup factor intact',async()=>{

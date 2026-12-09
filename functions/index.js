@@ -3,14 +3,32 @@
 const { onDocumentCreated } = require('firebase-functions/v2/firestore');
 const { defineSecret, defineString } = require('firebase-functions/params');
 const { beforeEmailSent, HttpsError } = require('firebase-functions/v2/identity');
+const { getApps, initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
+const { getFirestore } = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 const { dispatchQueuedCbePayment } = require('./dispatch');
-const { blocksPublicAdminEmail } = require('./admin-recovery-policy');
+const { blocksPublicRecoveryEmail } = require('./admin-recovery-policy');
+const {COLLECTION,deliverCustomerRecovery,sendRecoveryViaResend}=require('./customer-password-recovery');
 
-const administratorTenant=defineString('ADMIN_AUTH_TENANT_ID');
 exports.blockPublicAdminRecovery=beforeEmailSent({region:'us-east1'},event=>{
-  if(blocksPublicAdminEmail(event,administratorTenant.value()))
-    throw new HttpsError('permission-denied','Use the administrator recovery process.');
+  if(blocksPublicRecoveryEmail(event))
+    throw new HttpsError('permission-denied','Use the account recovery process on the Tigray Lottery site.');
+});
+
+const recoveryMailKey=defineSecret('CUSTOMER_RECOVERY_RESEND_API_KEY');
+const recoveryFrom=defineString('CUSTOMER_RECOVERY_FROM_EMAIL');
+exports.deliverCustomerPasswordRecovery=onDocumentCreated({
+  document:COLLECTION+'/{jobId}',region:'us-central1',secrets:[recoveryMailKey],retry:false,
+  timeoutSeconds:30,maxInstances:5
+},async event=>{
+  if(!event.data)return;
+  if(!getApps().length)initializeApp();
+  await deliverCustomerRecovery(getFirestore(),event.data.ref,{
+    getDefaultAuth:()=>getAuth(),sendMail:(email,link,id)=>sendRecoveryViaResend(email,link,id,{
+      key:recoveryMailKey.value(),from:recoveryFrom.value()
+    })
+  });
 });
 
 // Must contain the SAME value as the production Vercel secret. Never expose
