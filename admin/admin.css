@@ -56,6 +56,10 @@ body.modal-open{overflow:hidden}
 .workspace-nav button:hover{background:#eef4fa}
 .workspace-nav button[aria-current="page"]{background:var(--navy);color:#fff;box-shadow:0 2px 9px #12355b24}
 .admin-wrap.workspace-layout > section[hidden]{display:none!important}
+.admin-account-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+.admin-account-actions a{color:#fff;text-decoration:underline}
+.login details{margin:12px 0}
+.login summary{cursor:pointer;font-weight:750}
 @media(max-width:760px){
  .admin-wrap.workspace-layout{display:block;padding:12px}
  .admin-wrap.workspace-layout > #workspaceNav{position:sticky;top:66px;z-index:25;flex-direction:row;overflow-x:auto;gap:5px;scrollbar-width:thin;margin-bottom:16px;padding:9px;border-radius:12px}
