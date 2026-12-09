@@ -8,7 +8,7 @@ const { dispatchQueuedCbePayment } = require('./dispatch');
 const { blocksPublicAdminEmail } = require('./admin-recovery-policy');
 
 const administratorTenant=defineString('ADMIN_AUTH_TENANT_ID');
-exports.blockPublicAdminRecovery=beforeEmailSent(event=>{
+exports.blockPublicAdminRecovery=beforeEmailSent({region:'us-east1'},event=>{
   if(blocksPublicAdminEmail(event,administratorTenant.value()))
     throw new HttpsError('permission-denied','Use the administrator recovery process.');
 });

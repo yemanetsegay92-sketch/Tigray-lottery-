@@ -7,7 +7,7 @@ const { BUCKET: PRIVATE_BUCKET, TYPES, POLICY_TTL_MS, FINISH_TTL_MS, signToken, 
 const { adminDb, validateTelegramInitData, FieldValue } = require('../telegram/_lib');
 const { usesAutomaticApproval } = require('../../lib/lottery-approval-mode');
 const { assertReasonableBody, enforcePublicPurchaseLimit } = require('../../lib/public-purchase-guard');
-const { adminTenantId, requireAdminIsolation } = require('../../lib/admin-auth');
+const { adminRecoveryVerified, requireAdminIsolation } = require('../../lib/admin-auth');
 
 const BUCKET = 'tigiray-lottery.firebasestorage.app';
 
@@ -52,7 +52,7 @@ async function handleWalletAction(req,res,body){
   const {registerCustomer,createDepositRequest,purchaseWithWallet,COMPANY_ID}=wallet;
   if(body.action==='wallet-status'){
     const db=adminDb();
-    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities(process.env,!!await adminTenantId(db));
+    const capabilities=require('../../lib/wallet-runtime-policy').walletCapabilities(process.env,await adminRecoveryVerified(db));
     const receiver=await require('../../lib/wallet-company-config').readReceiver(db);
     return res.status(200).json({ok:true,capabilities:{
       registration:capabilities.registration,

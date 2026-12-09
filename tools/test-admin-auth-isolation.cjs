@@ -4,13 +4,13 @@ const assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const {adminTenantId,verifyAdminIdentity,requireAdminIsolation}=require('../lib/admin-auth');
-const {blocksPublicAdminEmail}=require('../functions/admin-recovery-policy');
+const {adminRecoveryEmailDecision,blocksPublicAdminEmail}=require('../functions/admin-recovery-policy');
 
 const tenant='admins-123';
 const now=1_800_000_000;
-const dbFor=tenantId=>({collection:name=>({doc:id=>({get:async()=>{
+const dbFor=(tenantId,publicAdminRecoveryBlocked)=>({collection:name=>({doc:id=>({get:async()=>{
  assert.equal(name,'securityConfiguration');assert.equal(id,'adminAuth');
- return {exists:tenantId!==null,data:()=>({tenantId})};
+ return {exists:tenantId!==null,data:()=>({tenantId,publicAdminRecoveryBlocked})};
 }})})});
 
 test('administrator sessions require the tenant verifier, revocation check, TOTP, and fresh authentication',async()=>{
@@ -37,16 +37,21 @@ test('release cannot use the legacy or malformed Auth policy',async()=>{
  assert.equal(await adminTenantId(dbFor(null)),null);
  await assert.rejects(requireAdminIsolation(dbFor(null)),{statusCode:503});
  await assert.rejects(requireAdminIsolation(dbFor('wrong/type')),{statusCode:503});
- await assert.doesNotReject(requireAdminIsolation(dbFor(tenant)));
+ await assert.rejects(requireAdminIsolation(dbFor(tenant)),{statusCode:503});
+ await assert.rejects(requireAdminIsolation(dbFor(tenant,'true')),{statusCode:503});
+ await assert.doesNotReject(requireAdminIsolation(dbFor(tenant,true)));
 });
 
-test('customer password recovery remains available while public admin password and email-link recovery are blocked',()=>{
+test('email hook blocks only recovery explicitly scoped by the signed SDK event resource',()=>{
  for(const emailType of ['PASSWORD_RESET','EMAIL_SIGN_IN']){
-  assert.equal(blocksPublicAdminEmail({emailType,resource:`projects/fixture/tenants/${tenant}`},tenant),true);
-  assert.equal(blocksPublicAdminEmail({emailType,data:{tenantId:tenant}},tenant),true);
-  assert.equal(blocksPublicAdminEmail({emailType,resource:'projects/fixture'},tenant),false);
+  assert.equal(blocksPublicAdminEmail({emailType,resource:{name:`projects/fixture/tenants/${tenant}`}},tenant),true);
+  assert.equal(blocksPublicAdminEmail({emailType,resource:{name:`projects/fixture/tenants/other`}},tenant),false);
+  const projectOnly={emailType,resource:{name:'projects/fixture'},authType:'UNAUTHENTICATED'};
+  assert.equal(adminRecoveryEmailDecision(projectOnly,tenant),'unattributed');
+  assert.equal(blocksPublicAdminEmail(projectOnly,tenant),false);
+  assert.equal(blocksPublicAdminEmail({...projectOnly,data:{tenantId:tenant},tenantId:tenant},tenant),false);
  }
- assert.equal(blocksPublicAdminEmail({emailType:'VERIFY_EMAIL',data:{tenantId:tenant}},tenant),false);
+ assert.equal(blocksPublicAdminEmail({emailType:'VERIFY_EMAIL',resource:{name:`projects/fixture/tenants/${tenant}`}},tenant),false);
 });
 
 test('supervised password recovery is MFA-gated, tenant-scoped, and leaves the backup factor intact',async()=>{

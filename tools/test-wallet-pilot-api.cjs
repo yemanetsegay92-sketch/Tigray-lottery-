@@ -6,13 +6,13 @@ const {createRequire}=require('node:module');
 const policy=require('../lib/wallet-runtime-policy');
 const filename=require.resolve('../api/customer/create-request');
 const realRequire=createRequire(filename);
-function harness(email,{verified=true,role=null,isolated=true,attested=true,tenant=null}={}){
+function harness(email,{verified=true,role=null,isolated=true,attested=true,recoveryBlocked=true,tenant=null}={}){
  const env={VERCEL_ENV:'production',WALLET_PRODUCTION_MUTATIONS_ENABLED:'true',
    WALLET_REGISTRATION_ENABLED:'true',WALLET_AUTH_ISOLATION_VERIFIED:String(attested)};
  const module={exports:{}};
  let writes=0;
  const db={collection:name=>({doc:()=>({get:async()=>name==='securityConfiguration'?
-  {exists:isolated,data:()=>({tenantId:'admin-tenant'})}:{exists:!!role,data:()=>({role})}})})};
+  {exists:isolated,data:()=>({tenantId:'admin-tenant',publicAdminRecoveryBlocked:recoveryBlocked})}:{exists:!!role,data:()=>({role})}})})};
  vm.runInNewContext(fs.readFileSync(filename,'utf8'),{module,exports:module.exports,
   Buffer,console,process:{env},setTimeout,clearTimeout,require:spec=>{
    if(spec==='../telegram/_lib')return {adminDb:()=>db,FieldValue:{}};
@@ -35,7 +35,7 @@ function harness(email,{verified=true,role=null,isolated=true,attested=true,tena
 }
 test('wallet registration rejects admin realms and stays closed until isolation and release checks pass',async()=>{
  for(const [options,status] of [[{verified:false},403],[{role:'generalAdmin'},403],[{role:'lotteryAdmin'},403],
-  [{tenant:'admin-tenant'},403],[{isolated:false},503],[{attested:false},503]]){
+  [{tenant:'admin-tenant'},403],[{isolated:false},503],[{attested:false},503],[{recoveryBlocked:false},503]]){
   const trial=harness('customer@example.test',options);assert.equal((await trial.register()).status,status);assert.equal(trial.writes(),0);
  }
  for(const email of ['first@example.test','second@example.test']){
