@@ -24,6 +24,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "fix/admin-mfa-backup-recovery": false,
       "fix/customer-recovery-own-tokens": false,
       "feat/pr55-secure-wallet-deposits": false,
       "feat/yoas-payment-workflow-upgrade": false,

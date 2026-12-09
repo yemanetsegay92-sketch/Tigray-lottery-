@@ -18,27 +18,51 @@ function action(label,run){
 }
 function codePrompt(text,verify,select){
   msg.textContent=text;
+  form.hidden=true;
   const input=document.createElement('input');
   input.type='text';input.inputMode='numeric';input.autocomplete='one-time-code';input.maxLength=6;
   input.setAttribute('aria-label','Authenticator code');
   const notice=document.createElement('p');notice.setAttribute('role','status');
+  const restart=action('Start a fresh sign-in',async()=>{
+    await signOut(auth);
+    form.reset();form.hidden=false;
+    msg.textContent='Sign in again to use your current authenticator enrollment.';
+    $('email').focus();
+  });
   if(select)msg.append(select);
   msg.append(input,action('Verify code',async()=>{
-    if(!/^\d{6}$/.test(input.value)){notice.textContent='Enter the six-digit authenticator code.';return;}
-    try{await verify(input.value);}
-    catch{notice.textContent='Code not accepted. Try a fresh code or sign in again.';}
-  }),notice);
+    const code=input.value;
+    if(!/^\d{6}$/.test(code)){notice.textContent='Enter the six-digit authenticator code.';return;}
+    input.value='';restart.disabled=true;
+    try{await verify(code);}
+    catch(error){
+      if(error.code==='auth/invalid-verification-code'){
+        notice.textContent='Code not accepted. Check automatic device time and try the next code from the selected enrollment. If the authenticator was replaced, start a fresh sign-in.';
+      }else if(['auth/invalid-multi-factor-session','auth/multi-factor-info-not-found','auth/session-expired','auth/code-expired'].includes(error.code)){
+        notice.textContent='This authenticator challenge is no longer current. Start a fresh sign-in.';
+      }else notice.textContent='Verification could not be completed. Try again or start a fresh sign-in.';
+      input.focus();
+    }finally{restart.disabled=false;}
+  }),restart,notice);
   input.focus();
 }
-async function enroll(user,backup){
+async function enroll(user,separate){
   const factors=multiFactor(user);
   const secret=await TotpMultiFactorGenerator.generateSecret(await factors.getSession());
-  codePrompt('Add this key to your authenticator app, then verify its code: '+secret.secretKey,async code=>{
-    await factors.enroll(TotpMultiFactorGenerator.assertionForEnrollment(secret,code),backup?'Backup authenticator':'Authenticator');
+  codePrompt('Add this new key to your authenticator app. To make a backup copy, import the same entry on a separate trusted device. Keep the key private. Key: '+secret.secretKey,async code=>{
+    await factors.enroll(TotpMultiFactorGenerator.assertionForEnrollment(secret,code),separate?'Separate authenticator':'Authenticator');
     await signOut(auth);
     form.hidden=false;
     msg.textContent='Authenticator added. Sign in again with your password and an authenticator code.';
   });
+}
+function backupCopyGuide(){
+  const details=document.createElement('details');
+  const label=document.createElement('summary');label.textContent='How to make and test a backup copy';
+  const instructions=document.createElement('p');
+  instructions.textContent='Use your authenticator app’s secure transfer or backup feature to copy the existing Tigray Lottery entry to a separate trusted device. A copy uses the same enrollment; do not generate a new key. Keep it offline or physically secured. In a fresh browser session, sign in and enter the code from the backup device under the same enrollment. If a copy is lost or exposed, replace the enrollment on both devices.';
+  details.append(label,instructions);
+  return details;
 }
 function changePassword(user){
   msg.textContent='Choose a new password with at least 16 characters.';
@@ -74,17 +98,17 @@ async function routeUser(u){
   const destination=p.role==='generalAdmin'?'general.html':'lottery.html';
   if(!tenantId||!manageMfa){location.href=destination;return;}
   form.hidden=true;
-  msg.textContent='Add an authenticator kept on a separate device for recovery.';
-  msg.append(action('Add backup authenticator',()=>enroll(u,true)),action('Change password',()=>changePassword(u)),
+  msg.textContent='Keep a tested backup copy on a separate trusted device. A separate enrollment is optional and uses a different key.';
+  msg.append(backupCopyGuide(),action('Enroll separate authenticator',()=>enroll(u,true)),action('Change password',()=>changePassword(u)),
     action('Back to dashboard',()=>{location.href=destination;}));
 }
 function challenge(error){
   const resolver=getMultiFactorResolver(auth,error);
   const factors=resolver.hints.filter(hint=>hint.factorId===TotpMultiFactorGenerator.FACTOR_ID);
   if(!factors.length){msg.textContent='No authenticator is available. Contact your administrator recovery team.';return;}
-  const select=document.createElement('select');select.setAttribute('aria-label','Authenticator device');
+  const select=document.createElement('select');select.setAttribute('aria-label','Authenticator enrollment');
   factors.forEach((hint,index)=>select.add(new Option(hint.displayName||`Authenticator ${index+1}`,hint.uid)));
-  codePrompt('Enter the code from your primary or backup authenticator.',async code=>{
+  codePrompt('Choose the matching enrollment and enter the code from your primary authenticator or its backup copy.',async code=>{
     submitting=true;
     try{
       const credential=await resolver.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(select.value,code));
