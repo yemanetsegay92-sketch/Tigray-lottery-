@@ -95,6 +95,10 @@ test.describe.serial('verified email customer wallet authentication',()=>{
   await page.locator('#loginPassword').fill(PASSWORD);
   await page.getByRole('button',{name:'Sign in'}).click();
   await expect(page.locator('#walletDashboard')).toBeVisible();
+  const existingToken=await page.evaluate(async()=>{
+   const {auth}=await import('/firebase.js');
+   return auth.currentUser.getIdToken();
+  });
   await page.locator('#walletSignOut').click();
   await expect(page.locator('#signedOut')).toBeVisible();
 
@@ -105,17 +109,29 @@ test.describe.serial('verified email customer wallet authentication',()=>{
   expect(codes.some(item=>item.email===EMAIL&&(item.requestType==='PASSWORD_RESET'||item.mode==='PASSWORD_RESET'))).toBe(false);
   await page.getByRole('button',{name:'Send reset link'}).click();
   await expect(page.locator('#walletMessage')).toContainText(/password reset link will be sent/i);
-  const reset=await latestCode(request,EMAIL,'PASSWORD_RESET');
-  const resetCode=new URL(reset.oobLink).searchParams.get('oobCode');
-  expect(resetCode).toBeTruthy();
+  let resetLink;
+  await expect.poll(async()=>{
+   const response=await request.get('/__local/recovery-mail',{params:{email:EMAIL}});
+   if(response.ok())resetLink=(await response.json()).link;
+   return resetLink;
+  }).toMatch(/^http:\/\/127\.0\.0\.1:4174\/customer-password-reset\.html#token=[A-Za-z0-9_-]{43}$/);
   const replacement='ReplacementEmail!2026';
-  await page.evaluate(async({resetCode,replacement})=>{
-   const {auth}=await import('/firebase.js');
-   const {confirmPasswordReset}=await import('/__local/firebase-auth.js');
-   await confirmPasswordReset(auth,resetCode,replacement);
-  },{resetCode,replacement});
+  await page.goto(resetLink);
+  await expect(page).toHaveURL(/customer-password-reset\.html$/);
+  await page.locator('#new-password').fill(replacement);
+  await page.locator('#confirm-password').fill(replacement);
+  await page.getByRole('button',{name:'Reset password'}).click();
+  await expect(page.locator('#reset-status')).toContainText('Password reset.');
+  const oldSession=await request.post('/api/customer/create-request',{
+   headers:{authorization:'Bearer '+existingToken},data:{action:'wallet-summary'}
+  });
+  expect(oldSession.status()).toBe(401);
+  const replay=await request.post('/api/customer/create-request',{data:{action:'customer-password-redeem',
+   token:new URLSearchParams(new URL(resetLink).hash.slice(1)).get('token'),password:'ReplayPassword!2026'}});
+  expect(replay.status()).toBe(400);
+  expect((await oobCodes(request)).some(item=>item.email===EMAIL&&(item.requestType==='PASSWORD_RESET'||item.mode==='PASSWORD_RESET'))).toBe(false);
 
-  await page.getByRole('button',{name:'Back to sign in'}).click();
+  await page.getByRole('link',{name:'Back to customer sign-in'}).click();
   await page.locator('#loginEmail').fill(EMAIL);
   await page.locator('#loginPassword').fill(replacement);
   await page.getByRole('button',{name:'Sign in'}).click();

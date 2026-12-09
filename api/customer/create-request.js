@@ -8,6 +8,7 @@ const { adminDb, validateTelegramInitData, FieldValue } = require('../telegram/_
 const { usesAutomaticApproval } = require('../../lib/lottery-approval-mode');
 const { assertReasonableBody, enforcePublicPurchaseLimit, readVercelClientIp } = require('../../lib/public-purchase-guard');
 const { adminRecoveryVerified, requireAdminIsolation } = require('../../lib/admin-auth');
+const { RESET_STATE, recoverySessionAllowed } = require('../../functions/customer-recovery-token');
 
 const BUCKET = 'tigiray-lottery.firebasestorage.app';
 
@@ -33,14 +34,20 @@ async function authenticateCustomer(req){
   if(!token)throw Object.assign(new Error('Sign in with a verified phone number or email address.'),{statusCode:401});
   // Wallet routes may be the first Firebase Admin call in a cold Vercel function.
   // Initialize the default Admin app before obtaining its Authentication service.
-  adminDb();
-  const auth=await getAuth().verifyIdToken(token,true);
+  const db=adminDb();
+  let auth;
+  try{auth=await getAuth().verifyIdToken(token,true);}
+  catch{throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});}
   if(auth.firebase?.tenant!=null)
     throw Object.assign(new Error('Only customer authentication can access wallets.'),{statusCode:403});
   const age=Math.floor(Date.now()/1000)-Number(auth.auth_time||0);
   if(!Number.isFinite(age)||age<0||age>12*60*60)
     throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});
-  const adminProfile=await adminDb().collection('users').doc(auth.uid).get();
+  const [adminProfile,recovery]=await Promise.all([
+    db.collection('users').doc(auth.uid).get(),db.collection(RESET_STATE).doc(auth.uid).get()
+  ]);
+  if(!recoverySessionAllowed(recovery.data(),auth.auth_time))
+    throw Object.assign(new Error('Sign in again before accessing the wallet.'),{statusCode:401});
   if(adminProfile.exists&&['generalAdmin','lotteryAdmin'].includes(adminProfile.data()?.role))
     throw Object.assign(new Error('Administrator identities cannot access customer wallets.'),{statusCode:403});
   if(auth.phone_number)return {...auth,phone_number_verified:true};
@@ -215,10 +222,15 @@ module.exports = async (req, res) => {
     const body = readBody(req);
     res.setHeader('Cache-Control','no-store');
     assertReasonableBody(req, body);
-    if(body.action==='customer-password-reset'){
-      const {normalizedRecoveryEmail,enqueueCustomerRecovery}=require('../../functions/customer-password-recovery');
+    if(['customer-password-reset','customer-password-redeem'].includes(body.action)){
+      const {normalizedRecoveryEmail,enqueueCustomerRecovery,reserveRedemption}=require('../../functions/customer-password-recovery');
+      const {validRecoveryToken,validNewPassword,redeemRecoveryToken}=require('../../functions/customer-recovery-token');
+      const redeem=body.action==='customer-password-redeem';
       const email=normalizedRecoveryEmail(body.email);
-      if(!email||Object.keys(body).length!==2)return res.status(400).json({ok:false,error:'Enter a valid customer email.'});
+      const invalidLink='This reset link is invalid or expired. Request a new link or contact support.';
+      if(redeem&&(!validRecoveryToken(body.token)||!validNewPassword(body.password)||Object.keys(body).length!==3))
+        return res.status(400).json({ok:false,error:invalidLink});
+      if(!redeem&&(!email||Object.keys(body).length!==2))return res.status(400).json({ok:false,error:'Enter a valid customer email.'});
       const local=process.env.LOCAL_EMULATOR_ONLY==='true';
       if(local)require('../../lib/local-emulator-guard').assertLocalEmulatorEnvironment();
       const ip=local?req.socket.remoteAddress:readVercelClientIp(req);
@@ -226,7 +238,16 @@ module.exports = async (req, res) => {
       if((!local&&process.env.VERCEL_ENV!=='production')||process.env.CUSTOMER_PASSWORD_RECOVERY_ENABLED!=='true'||
          !ip||Buffer.byteLength(pepper)<32)
         return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'});
-      try{await enqueueCustomerRecovery(adminDb(),{email,ip,pepper});}
+      try{
+        const db=adminDb();
+        if(redeem){
+          if(!await reserveRedemption(db,{ip,pepper}))return res.status(429).json({ok:false,error:'Too many attempts. Try again later.'});
+          if(!await redeemRecoveryToken(db,getAuth(),{token:body.token,password:body.password}))
+            return res.status(400).json({ok:false,error:invalidLink});
+          return res.status(200).json({ok:true});
+        }
+        await enqueueCustomerRecovery(db,{email,ip,pepper});
+      }
       catch{ return res.status(503).json({ok:false,error:'Customer password recovery is temporarily unavailable.'}); }
       return res.status(202).json({ok:true});
     }

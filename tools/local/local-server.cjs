@@ -33,15 +33,16 @@ Object.assign(process.env,{
 assertLocalEmulatorEnvironment();
 const {COLLECTION,deliverCustomerRecovery}=require('../../functions/customer-password-recovery');
 const recoveryDb=require('../../api/telegram/_lib').adminDb();
+const recoveryMailbox=new Map();
 recoveryDb.collection(COLLECTION).where('state','==','queued').onSnapshot(snapshot=>{
  for(const job of snapshot.docs)deliverCustomerRecovery(recoveryDb,job.ref,{
   getDefaultAuth:()=>require('firebase-admin/auth').getAuth(),
-  continueUrl:`http://${HOST}:${PORT}/account.html`,
-  validateLink:link=>{
+  origin:`http://${HOST}:${PORT}`,
+  sendMail:async(email,link)=>{
    const url=assertLocalUrl(link);
-   if(url.port!=='9099'||url.searchParams.has('tenantId'))throw new Error('Unsafe emulator recovery link.');
-  },
-  sendMail:async()=>{}
+   if(url.port!==String(PORT)||url.pathname!=='/customer-password-reset.html')throw new Error('Unsafe emulator recovery link.');
+   recoveryMailbox.set(email,link);
+  }
  }).catch(()=>console.error('Local recovery job failed.'));
 },()=>console.error('Local recovery watcher failed.'));
 
@@ -168,6 +169,10 @@ const server=http.createServer(async(req,res)=>{
    res.setHeader('content-type','text/javascript; charset=utf-8');
    res.setHeader('cache-control','no-store');
    return res.end('window.Telegram=undefined;');
+  }
+  if(url.pathname==='/__local/recovery-mail'&&req.method==='GET'){
+   const link=recoveryMailbox.get(url.searchParams.get('email'));
+   return json(res,link?200:404,{link});
   }
   if(url.pathname==='/api/customer/create-request'&&req.method==='POST')return await api(req,res,'../../api/customer/create-request');
   if(url.pathname==='/api/admin/approvals'&&req.method==='GET'&&url.searchParams.get('adminAuth')==='1'){

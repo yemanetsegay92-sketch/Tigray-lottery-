@@ -40,8 +40,17 @@ service cloud.firestore {
     }
     function isGeneral(){ return adminIdentity() && profile().role == 'generalAdmin'; }
     function isLotteryAdmin(){ return adminIdentity() && profile().role == 'lotteryAdmin'; }
+    function customerRecoveryAllowsAccess(){
+      let path = /databases/$(database)/documents/customerPasswordRecoveryState/$(request.auth.uid);
+      let recovery = get(path);
+      return recovery == null ||
+        (!(recovery.data.status in ['redeeming', 'needsReview']) &&
+         (recovery.data.get('revokedAtSeconds', 0) == 0 ||
+          request.auth.token.get('auth_time', 0) > recovery.data.revokedAtSeconds));
+    }
     function isCustomerIdentity(){
-      return signed() && authTenant() == null && !exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      return signed() && authTenant() == null && !exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        customerRecoveryAllowsAccess();
     }
     function managesLottery(id){
       return adminIdentity() && (profile().role == 'generalAdmin' ||
