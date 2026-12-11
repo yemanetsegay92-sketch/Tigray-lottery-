@@ -12,18 +12,17 @@ const app=initializeApp({projectId:process.env.GCLOUD_PROJECT});
 const db=getFirestore(app);
 after(()=>deleteApp(app));
 const evidence=(amount,reference,uid)=>({
- bank:'cbe',completed:true,receiverVerified:true,customerOwnershipVerified:true,
+ bank:'cbe',completed:true,receiverVerified:true,verificationPolicy:'receipt_based_v1',
  referenceVerified:true,verifiedAmountSantim:amount,currency:'ETB',reference,
- verificationMethod:'gm_manual_review',customerUid:uid,ownershipMethod:'gm_reviewed_identity',
- transactionDate:new Date().toISOString(),payerName:'Synthetic Owner',reviewedBy:'generalAdmin',
- receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery',reviewNote:'Reviewed official CBE transfer and customer identity.'
+ verificationMethod:'gm_manual_review',customerUid:uid,reviewAttestation:'gm_independent_review',reviewedBy:'generalAdmin',
+ receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery'
 });
 const settlementEvidence=(amount,reference)=>({mode:'gm_manual_review',reviewedBy:'generalAdmin',
  amountSantim:amount,reference,receivingAccount:'1000000000001',receivingOwner:'Lottery Owner',
  transactionDate:new Date().toISOString(),reviewNote:'Reviewed completed owner bank transfer evidence.'});
 const deposit=(id,uid,amount,ref)=>db.collection('depositRequests').doc(id).set({
  companyId:COMPANY_ID,uid,amountSantim:amount,reference:ref,status:'pending',
- legalName:'Synthetic Owner',createdAtMs:Date.now()
+ legalName:'Synthetic Owner',createdAtMs:Date.now(),receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery'
 });
 test('GM deposits: 100 ETB minimum, one permanent reference, immutable ledger and idempotent repeat',async()=>{
  const uid='wallet-d1',id='wallet-test-deposit1',ref='FTWALLETEMULATOR01';
@@ -53,7 +52,7 @@ test('deposit submissions and provider attempts are rate limited and one RF can 
  assert.equal(duplicate.created,false);
  assert.equal((await claimAutomaticDepositVerification(db,{depositId:first.depositId,uid})).claimed,true);
  assert.equal((await claimAutomaticDepositVerification(db,{depositId:first.depositId,uid})).claimed,false);
- await finishAutomaticDepositVerification(db,{depositId:first.depositId,state:'manual_review',reasons:['payer_ownership_unverified']});
+ await finishAutomaticDepositVerification(db,{depositId:first.depositId,state:'manual_review',reasons:['receiver_unverified']});
  for(let i=2;i<=6;i++)await createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT000'+i,legalName:'Rate User',receiver});
  await assert.rejects(createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT0007',legalName:'Rate User',receiver}),/Too many/);
  const attempt=(await db.collection('walletDepositVerificationAttempts').doc(first.depositId).get()).data();

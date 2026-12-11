@@ -9,19 +9,24 @@ test('wallet monetary values use integer santim',()=>{
  for(const input of ['0','-5','1.234','1e3','NaN','12.','100,000'])
   assert.throws(()=>santimFromEtb(input),/Invalid/);
 });
-test('deposit approval requires receiver and ownership verification',()=>{
- const e={bank:'cbe',completed:true,receiverVerified:true,customerOwnershipVerified:true,
+test('deposit approval requires exact payment evidence and a trusted worker or GM attestation',()=>{
+ const receiver={receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery'};
+ const e={bank:'cbe',completed:true,receiverVerified:true,...receiver,
   referenceVerified:true,verifiedAmountSantim:10000,currency:'ETB',verificationMethod:'official',
-  customerUid:'customer1',ownershipMethod:'provider_verified_identity',transactionDate:new Date().toISOString(),payerName:'Customer One'};
- const deposit={uid:'customer1',legalName:'Customer One',createdAtMs:Date.now()};
- assert.doesNotThrow(()=>verifiedEvidence(e,10000,deposit,{actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'}));
- assert.throws(()=>verifiedEvidence({...e,customerOwnershipVerified:false},10000),/payer-ownership/);
- assert.throws(()=>verifiedEvidence({...e,verifiedAmountSantim:9999},10000),/payer-ownership/);
- assert.throws(()=>verifiedEvidence({...e,ownershipMethod:'gm_reviewed_identity'},10000,deposit,{actorId:'generalAdmin',actorRole:'generalAdmin'}),/provider-bound/);
- const manual={...e,verificationMethod:'gm_manual_review',ownershipMethod:'gm_reviewed_identity',
-  reviewedBy:'generalAdmin',receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery',reviewNote:'Independently reviewed official transfer evidence.'};
- assert.doesNotThrow(()=>verifiedEvidence(manual,10000,deposit,{actorId:'generalAdmin',actorRole:'generalAdmin'}));
- assert.throws(()=>verifiedEvidence({...manual,reviewNote:''},10000,deposit,{actorId:'generalAdmin',actorRole:'generalAdmin'}),/securely recorded/);
+  customerUid:'customer1',verificationPolicy:'receipt_based_v1',receiverAccountStatus:'exact_match',
+  providerVerificationMethod:'official',transactionDate:new Date().toISOString(),payerName:'Third-party payer'};
+ const deposit={uid:'customer1',legalName:'Customer One',createdAtMs:Date.now(),...receiver};
+ const worker={actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'};
+ const admin={actorId:'generalAdmin',actorRole:'generalAdmin'};
+ assert.doesNotThrow(()=>verifiedEvidence(e,10000,deposit,worker));
+ assert.throws(()=>verifiedEvidence({...e,verifiedAmountSantim:9999},10000,deposit,worker),/exact amount/);
+ assert.throws(()=>verifiedEvidence({...e,receivingAccount:'123456789'},10000,deposit,worker),/receiving account/);
+ assert.throws(()=>verifiedEvidence(e,10000,deposit,admin),/strict provider/);
+ const manual={...e,verificationMethod:'gm_manual_review',transactionDate:undefined,reviewedBy:admin.actorId,
+  reviewAttestation:'gm_independent_review'};
+ assert.doesNotThrow(()=>verifiedEvidence(manual,10000,deposit,admin));
+ assert.throws(()=>verifiedEvidence({...manual,reviewAttestation:''},10000,deposit,admin),/independent General Admin/);
+ assert.throws(()=>verifiedEvidence({...manual,customerUid:'someone-else'},10000,deposit,admin),/customer does not match/);
 });
 test('repeat request key derives one stable id and is customer isolated',()=>{
  assert.equal(purchaseId('user01','purchase01'),purchaseId('user01','purchase01'));
