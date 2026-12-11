@@ -55,7 +55,7 @@ The `/local-login` page signs in against the Auth emulator only. To exercise the
 - Pending seeded deposit: `FTLOCALDEPOSIT01`, 100 ETB, Customer One.
 - Additional mock references: `FTLOCALDEPOSIT02` (100 ETB, Customer Two) and `FTLOCALSTANDARD01` (50 ETB, Customer One).
 
-The Check.et adapter is forced to `http://127.0.0.1:4174/mock/checket`. Unknown references return synthetic not-found results. Automatic wallet credit remains disabled because the mock deliberately does not assert genuine independent payer ownership.
+The Check.et adapter is forced to `http://127.0.0.1:4174/mock/checket`. Unknown references return synthetic not-found results. The local browser stack keeps automatic wallet credit disabled; isolated wallet API tests exercise it with synthetic provider responses only.
 
 ## Suggested manual flow
 

@@ -970,8 +970,8 @@ module.exports = async (req, res) => {
       const awards=await saveLotteryAwards(db,caller.uid,body.lotteryId,body.awards);
       return res.status(200).json({ok:true,awards});
     }
-    if(['wallet-finance-summary','wallet-deposit-diagnose','wallet-deposit-history','wallet-customer-balances','wallet-receiving-account-set','wallet-deposit-approve','wallet-settle','wallet-refund'].includes(action)){
-      const {creditDeposit,settleObligation,refundWalletPurchase,COMPANY_ID}=require('../../lib/wallet-core');
+    if(['wallet-finance-summary','wallet-deposit-diagnose','wallet-deposit-history','wallet-customer-balances','wallet-receiving-account-set','wallet-deposit-approve','wallet-deposit-reject','wallet-settle','wallet-refund'].includes(action)){
+      const {creditDeposit,rejectManualDeposit,settleObligation,refundWalletPurchase,COMPANY_ID}=require('../../lib/wallet-core');
       const db=adminDb(),{caller,profile}=await authenticateAdmin(req,db);
       res.setHeader('Cache-Control','no-store');
       if(action==='wallet-finance-summary'){
@@ -1003,7 +1003,7 @@ module.exports = async (req, res) => {
         const doc=await db.collection('depositRequests').doc(depositId).get();
         if(!doc.exists)throw Object.assign(new Error('Deposit not found.'),{statusCode:404});
         const deposit=doc.data()||{};
-        if(deposit.companyId!==COMPANY_ID||!['pending','credited'].includes(deposit.status))
+        if(deposit.companyId!==COMPANY_ID||!['pending','rejected','credited'].includes(deposit.status))
           throw Object.assign(new Error('This deposit is not eligible for diagnostics.'),{statusCode:409});
         const account=String(deposit.receivingAccount||'').replace(/\D/g,''),
           holderName=String(deposit.receivingOwner||'').trim();
@@ -1033,16 +1033,12 @@ module.exports = async (req, res) => {
             amountEtb:provider.amount,
             expectedAmountEtb:Number(deposit.amountSantim||0)/100,
             currency:String(provider.currency||''),
-            payerName:String(provider.payerName||'').slice(0,120),
-            registeredPayerName:String(deposit.legalName||'').slice(0,120),
-            payerNameMatches:normalizeName(provider.payerName)===normalizeName(deposit.legalName),
             receiverName:String(provider.receiverName||'').slice(0,120),
             receiverNameMatches:normalizeName(provider.receiverName)===normalizeName(holderName),
             receiverAccountStatus:String(provider.receiverAccountStatus||''),
             receiverAssuranceConfigured:assurance,
             providerAccountCheck:provider.providerCbeAccountCheck===true,
-            payerIdentityBoundToWallet:provider.payerIdentityVerified===true&&provider.payerCustomerUid===deposit.uid,
-            automaticCreditEligible:assessment.eligible,
+            meetsAutomaticPaymentChecks:assessment.eligible,
             blockingReasons:assessment.reasons
           }});
       }
@@ -1097,26 +1093,27 @@ module.exports = async (req, res) => {
           account:body.account,holderName:body.holderName,actorId:caller.uid});
         return res.status(200).json({ok:true,receivingAccount:result});
       }
-      const capability={'wallet-deposit-approve':'deposit','wallet-settle':'settlement','wallet-refund':'refund'}[action];
+      const capability={'wallet-deposit-approve':'deposit','wallet-deposit-reject':'deposit','wallet-settle':'settlement','wallet-refund':'refund'}[action];
       const target=require('../../lib/wallet-runtime-policy').assertWalletMutationAllowed(capability);
       if(target.target==='production')await requireAdminIsolation(db);
+      if(action==='wallet-deposit-reject'){
+        const result=await rejectManualDeposit(db,{depositId:body.depositId,actorId:caller.uid,actorRole:profile.role,reason:body.reason});
+        return res.status(200).json({ok:true,...result});
+      }
       if(action==='wallet-deposit-approve'){
-        const depositId=String(body.depositId||''),deposit=await db.collection('depositRequests').doc(depositId).get();
+        const depositId=String(body.depositId||'');
+        if(!/^[a-zA-Z0-9_-]{1,128}$/.test(depositId))throw Object.assign(new Error('Invalid deposit identifier.'),{statusCode:400});
+        const deposit=await db.collection('depositRequests').doc(depositId).get();
         if(!deposit.exists)throw Object.assign(new Error('Deposit not found.'),{statusCode:404});
         const data=deposit.data()||{};
-        const expectedAccount=String(data.receivingAccount||'').replace(/\D/g,''),
-          reviewedAccount=String(body.receivingAccount||'').replace(/\D/g,''),
-          expectedOwner=String(data.receivingOwner||'').trim(),
-          reviewedOwner=String(body.receivingOwner||'').trim();
-        if(body.reviewAttestation!=='gm_independent_review'||!/^\d{8,30}$/.test(expectedAccount)||
-          reviewedAccount!==expectedAccount||!expectedOwner||reviewedOwner.toUpperCase()!==expectedOwner.toUpperCase())
-          throw Object.assign(new Error('Configured receiving account and owner must be independently reviewed.'),{statusCode:409});
+        if(body.reviewAttestation!=='gm_independent_review'||body.reviewedAmountSantim!==data.amountSantim)
+          throw Object.assign(new Error('Confirm independent verification of the exact deposit amount and payment details.'),{statusCode:409});
         const result=await creditDeposit(db,{depositId,actorId:caller.uid,actorRole:profile.role,evidence:{
-          bank:'cbe',completed:true,receiverVerified:true,customerOwnershipVerified:true,referenceVerified:true,
-          verifiedAmountSantim:Number(data.amountSantim),currency:'ETB',verificationMethod:'gm_manual_review',
-          customerUid:data.uid,ownershipMethod:'gm_reviewed_identity',transactionDate:String(body.transactionDate||''),
-          payerName:String(body.payerName||''),reference:String(data.reference||''),reviewedBy:caller.uid,
-          receivingAccount:expectedAccount,receivingOwner:expectedOwner,reviewNote:String(body.reviewNote||'')
+          bank:'cbe',completed:true,receiverVerified:true,referenceVerified:true,
+          verifiedAmountSantim:body.reviewedAmountSantim,currency:'ETB',verificationMethod:'gm_manual_review',
+          customerUid:data.uid,verificationPolicy:'receipt_based_v1',reference:data.reference,reviewedBy:caller.uid,
+          receivingAccount:data.receivingAccount,receivingOwner:data.receivingOwner,
+          reviewAttestation:body.reviewAttestation,reviewedStatus:body.reviewedStatus
         }});
         return res.status(200).json({ok:true,...result});
       }

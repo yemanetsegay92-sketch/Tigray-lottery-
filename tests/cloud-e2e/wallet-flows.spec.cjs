@@ -80,6 +80,10 @@ test.describe.serial('demo wallet browser flows',()=>{
   await signIn(page,'customer2.local@tigray.test','/account.html');
   await page.locator('#walletName').evaluate(element=>{element.value='Local Customer Two'});
   await expect(page.locator('#depositReference')).toHaveCount(0);
+  await expect(page.getByText('Keep your payment receipt private until your deposit is credited.')).toBeVisible();
+  await chooseReceipt(page,'UNREADABLE');
+  await page.locator('#submitDeposit').click();
+  await expect(page.locator('#walletMessage')).toContainText('Deposit not submitted');
   await page.locator('#depositAmount').fill('99.99');
   await chooseReceipt(page,'FTLOCALTOOLOW01');
   await page.locator('#submitDeposit').click();
@@ -103,10 +107,10 @@ test.describe.serial('demo wallet browser flows',()=>{
   await openGmWallet(page);
   const row=page.locator('#walletFinance tr').filter({hasText:'FTLOCALDEPOSIT02'});
   await expect(row).toBeVisible();
-  await dialogs(page,[
-   'Local Customer Two',new Date().toISOString(),'1000000000001','Tigray Lottery Local',
-   'Synthetic independent review of receiver amount status date and payer ownership'
-  ],()=>row.locator('[data-deposit]').click());
+  await expect(row.getByRole('button',{name:'Original receipt'})).toBeVisible();
+  await expect(row.getByRole('button',{name:'Check.et diagnostic'})).toBeVisible();
+  await expect(row.getByRole('button',{name:'Reject',exact:true})).toBeVisible();
+  await dialogs(page,[],()=>row.getByRole('button',{name:'Approve',exact:true}).click());
   // Approved deposits disappear from the pending table but must remain
   // visible in the permanent, read-only credit history.
   await expect(page.locator('#walletFinance tr').filter({hasText:'FTLOCALDEPOSIT02'}).filter({

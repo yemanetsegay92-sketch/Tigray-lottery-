@@ -109,13 +109,13 @@ async function handleWalletAction(req,res,body){
     try{
       receipt=await require('../../lib/checket-private-receipt').readFinalReceipt({lotteryId:scope,proofPath:finalPath,proofMime:proof.mime});
       const extraction=await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
-      if(!extraction.ok)throw badRequest('The original receipt does not contain one clear CBE transaction reference. It requires manual review.',409);
+      if(!extraction.ok)throw badRequest('Deposit not submitted: we could not read one clear CBE transaction reference. Upload the original PDF or a clearer screenshot and try again.',409);
       const result=await createDepositRequest(db,{uid:auth.uid,auth,amountEtb:body.amountEtb,
         reference:extraction.reference,legalName:body.legalName,receiver,
         proof:{path:finalPath,mime:proof.mime,bytes:staged.bytes,md5:staged.md5,extraction}});
       depositCreated=result.created;
       if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
-    let automaticCredit=false,automaticReviewReasons=[];
+    let automaticCredit=false,automaticRejection=null,automaticReviewReasons=[];
     let attemptClaimed=false;
     if(result.created&&process.env.WALLET_AUTO_DEPOSITS_ENABLED==='true'){
       try{
@@ -129,14 +129,25 @@ async function handleWalletAction(req,res,body){
         const provider=await require('../../lib/checket-verify').verifyCheckEtPayment({
           bank:'cbe',receiptFile:receipt,accountNumber:account,
           expectedAmount:Number(deposit.amountSantim||0)/100});
-        const assessment=require('../../lib/wallet-deposit-verification').assessAutomaticDeposit({deposit,provider,
+        const {assessAutomaticDeposit,automaticDepositRejection,duplicateDepositRejection}=require('../../lib/wallet-deposit-verification');
+        const assessment=assessAutomaticDeposit({deposit,provider,
           receiver:{account,holderName},providerReceiverAccountAssurance:process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE==='authorized'});
         automaticReviewReasons=assessment.reasons;
-        if(assessment.eligible){await wallet.creditDeposit(db,{depositId:result.depositId,
-          evidence:assessment.evidence,actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'});automaticCredit=true;}
-        const automaticRejection=!automaticCredit&&require('../../lib/cbe-auto-rejection').providerRejection({
-          verification:provider,reference:deposit.reference,requiredAmount:Number(deposit.amountSantim||0)/100});
-        if(automaticRejection)await wallet.rejectAutomaticDeposit(db,{depositId:result.depositId,rejection:automaticRejection,provider});
+        let rejection=automaticDepositRejection({deposit,provider});
+        if(!rejection&&assessment.eligible){
+          try{
+            await wallet.creditDeposit(db,{depositId:result.depositId,
+              evidence:assessment.evidence,actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'});
+            automaticCredit=true;
+          }catch(error){
+            if(error.code!=='PAYMENT_REFERENCE_CLAIMED')throw error;
+            rejection=duplicateDepositRejection;
+          }
+        }
+        if(rejection){
+          const rejected=await wallet.rejectAutomaticDeposit(db,{depositId:result.depositId,rejection,provider});
+          if(!rejected.alreadyProcessed)automaticRejection=rejection;
+        }
         else await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
           state:automaticCredit?'credited':'manual_review',reasons:automaticReviewReasons});
         }
@@ -146,8 +157,10 @@ async function handleWalletAction(req,res,body){
         console.error('wallet auto deposit held for review',{statusCode:error?.statusCode,code:error?.code});
       }
     }
-    return res.status(automaticCredit?200:202).json({ok:true,...result,automaticCredit,automaticReviewReasons,
-      message:automaticCredit?'Deposit verified and credited.':'Deposit submitted for verified ownership review.'});
+    const status=automaticCredit?'credited':automaticRejection?'rejected':result.status;
+    return res.status(status==='pending'?202:200).json({ok:true,...result,status,automaticCredit,automaticReviewReasons,
+      message:automaticCredit?'Deposit verified and credited.':automaticRejection?'Deposit rejected: '+automaticRejection.reason:
+        !result.created?'This deposit was already submitted. Current status: '+status+'.':'Deposit submitted for payment review.'});
     }catch(error){
       if(!depositCreated)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
       throw error;
