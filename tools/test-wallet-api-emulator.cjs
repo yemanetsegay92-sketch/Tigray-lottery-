@@ -185,10 +185,12 @@ test('only General Admin can update the central receiving account and changes ar
  const audits=await db.collection('walletFinancialAudits').where('operation','==','wallet_receiving_account_updated').get();
  assert.equal(audits.size,1);
 });
-test('100 ETB minimum, pending deposit, repeat RF idempotency and customer separation',async()=>{
+test('unreadable receipts report that nothing was submitted without creating a deposit',async()=>{
  const unreadable=await customerAction('buyer','wallet-deposit',depositBody('buyer','unreadable receipt'));
- assert.equal(unreadable.status,409);assert.match(unreadable.result.error,/Deposit not submitted/);
+ assert.equal(unreadable.status,400);assert.match(unreadable.result.error,/Deposit not submitted/);
  assert.equal((await db.collection('depositRequests').where('uid','==',profiles.buyer.uid).get()).empty,true);
+});
+test('100 ETB minimum, pending deposit, repeat RF idempotency and customer separation',async()=>{
  const small=await customerAction('buyer','wallet-deposit',depositBody('buyer','FTAPIEMUTOOLOW01','99.99','Synthetic One'));
  assert.equal(small.status,400);
  const accepted=await customerAction('buyer','wallet-deposit',depositBody('buyer','FTAPIEMUPENDING01','100','Synthetic One'));

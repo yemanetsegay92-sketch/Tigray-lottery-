@@ -109,7 +109,7 @@ async function handleWalletAction(req,res,body){
     try{
       receipt=await require('../../lib/checket-private-receipt').readFinalReceipt({lotteryId:scope,proofPath:finalPath,proofMime:proof.mime});
       const extraction=await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
-      if(!extraction.ok)throw badRequest('Deposit not submitted: we could not read one clear CBE transaction reference. Upload the original PDF or a clearer screenshot and try again.',409);
+      if(!extraction.ok)throw badRequest('Deposit not submitted: we could not read one clear CBE transaction reference. Upload the original PDF or a clearer screenshot and try again.');
       const result=await createDepositRequest(db,{uid:auth.uid,auth,amountEtb:body.amountEtb,
         reference:extraction.reference,legalName:body.legalName,receiver,
         proof:{path:finalPath,mime:proof.mime,bytes:staged.bytes,md5:staged.md5,extraction}});
