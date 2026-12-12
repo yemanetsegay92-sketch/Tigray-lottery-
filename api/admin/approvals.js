@@ -1015,10 +1015,9 @@ module.exports = async (req, res) => {
         const provider=await require('../../lib/checket-verify').verifyCheckEtPayment({
           bank:'cbe',transactionNumber:String(deposit.reference||''),accountNumber:account,
           expectedAmount:Number(deposit.amountSantim||0)/100});
-        const assurance=process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE==='authorized';
+        const {nameKey}=require('../../lib/cbe-auto-eligibility');
         const assessment=require('../../lib/wallet-deposit-verification').assessAutomaticDeposit({
-          deposit,provider,receiver:{account,holderName},providerReceiverAccountAssurance:assurance});
-        const normalizeName=x=>String(x||'').normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase();
+          deposit:{...deposit,status:'pending'},provider,receiver:{account,holderName}});
         return res.status(200).json({ok:true,depositId,
           diagnostic:{
             providerHttpStatus:provider.providerHttpStatus??null,
@@ -1034,9 +1033,8 @@ module.exports = async (req, res) => {
             expectedAmountEtb:Number(deposit.amountSantim||0)/100,
             currency:String(provider.currency||''),
             receiverName:String(provider.receiverName||'').slice(0,120),
-            receiverNameMatches:normalizeName(provider.receiverName)===normalizeName(holderName),
+            receiverNameMatches:!!nameKey(holderName)&&nameKey(provider.receiverName)===nameKey(holderName),
             receiverAccountStatus:String(provider.receiverAccountStatus||''),
-            receiverAssuranceConfigured:assurance,
             providerAccountCheck:provider.providerCbeAccountCheck===true,
             meetsAutomaticPaymentChecks:assessment.eligible,
             blockingReasons:assessment.reasons

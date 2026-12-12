@@ -24,6 +24,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "fix/wallet-cbe-verification-parity": false,
       "fix/wallet-receipt-deposit-approval": false,
       "fix/admin-mfa-backup-recovery": false,
       "fix/customer-recovery-own-tokens": false,

@@ -9,16 +9,21 @@ test('wallet monetary values use integer santim',()=>{
  for(const input of ['0','-5','1.234','1e3','NaN','12.','100,000'])
   assert.throws(()=>santimFromEtb(input),/Invalid/);
 });
-test('deposit approval requires exact payment evidence and a trusted worker or GM attestation',()=>{
+test('deposit approval requires exact payment evidence and a trusted worker or GM attestation',context=>{
+ context.mock.method(Date,'now',()=>Date.parse('2026-12-10T12:00:00Z'));
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
+ process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT='2026-12-01T00:00:00Z';
+ context.after(()=>{delete process.env.WALLET_AUTO_DEPOSITS_ENABLED;delete process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT;});
  const receiver={receivingAccount:'1000000000000',receivingOwner:'Tigray Lottery'};
  const e={bank:'cbe',completed:true,receiverVerified:true,...receiver,
   referenceVerified:true,verifiedAmountSantim:10000,currency:'ETB',verificationMethod:'official',
   customerUid:'customer1',verificationPolicy:'receipt_based_v1',receiverAccountStatus:'exact_match',
-  providerVerificationMethod:'official',transactionDate:new Date().toISOString(),payerName:'Third-party payer'};
+  providerVerificationMethod:'official',transactionDate:'2026-12-02T12:00:00Z',payerName:'Third-party payer'};
  const deposit={uid:'customer1',legalName:'Customer One',createdAtMs:Date.now(),...receiver};
  const worker={actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'};
  const admin={actorId:'generalAdmin',actorRole:'generalAdmin'};
  assert.doesNotThrow(()=>verifiedEvidence(e,10000,deposit,worker));
+ assert.throws(()=>verifiedEvidence({...e,transactionDate:'2026-11-30T23:59:59Z'},10000,deposit,worker),/accepted window/);
  assert.throws(()=>verifiedEvidence({...e,verifiedAmountSantim:9999},10000,deposit,worker),/exact amount/);
  assert.throws(()=>verifiedEvidence({...e,receivingAccount:'123456789'},10000,deposit,worker),/receiving account/);
  assert.throws(()=>verifiedEvidence(e,10000,deposit,admin),/strict provider/);

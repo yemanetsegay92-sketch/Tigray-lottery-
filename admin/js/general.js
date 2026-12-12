@@ -143,8 +143,7 @@ async function diagnoseWalletDeposit(depositId){
     '<p><b>Bank status:</b> '+esc(x.paymentStatus||'unknown')+' · <b>Method:</b> '+esc(x.verificationMethod||'unknown')+
     ' · <b>Amount:</b> '+esc(x.amountEtb)+' ETB (expected '+esc(x.expectedAmountEtb)+' ETB)</p>'+
     '<p><b>Reference reported and matching:</b> '+yes(x.reportedReferencePresent&&x.reportedReferenceMatches)+
-    ' · <b>Receiver account status:</b> '+esc(x.receiverAccountStatus||'unknown')+
-    ' · <b>Receiver assurance enabled:</b> '+yes(x.receiverAssuranceConfigured)+'</p>'+
+    ' · <b>Receiver account status:</b> '+esc(x.receiverAccountStatus||'unknown')+'</p>'+
     '<p><b>Meets automatic payment checks:</b> '+yes(x.meetsAutomaticPaymentChecks)+'</p>'+
     '<p><b>Blocking reasons:</b> '+esc(blocking.length?blocking.join(', '):'none')+'</p>'+
     '<p class="muted">Diagnostic only: does not approve, credit, or check whether a payment claim is available.</p></div>';

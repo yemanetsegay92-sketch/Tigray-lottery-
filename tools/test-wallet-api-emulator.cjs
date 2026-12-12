@@ -16,6 +16,17 @@ const app=initializeApp({projectId:process.env.GCLOUD_PROJECT},'wallet-api-synth
 const db=getFirestore(app);
 after(()=>deleteApp(app));
 process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';
+delete process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT;
+const walletAccount='1000123456789';
+const receiptHash='a'.repeat(64);
+function enableSyntheticAuto(){
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
+ process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT=new Date(Date.now()-30*86400000).toISOString();
+}
+function disableSyntheticAuto(){
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';
+ delete process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT;
+}
 process.env.PAYMENT_PROOF_TOKEN_SECRET='synthetic-wallet-receipt-token-secret-2026';
 process.env.CBE_WALLET_RECEIVING_ACCOUNT='1000000000000';
 process.env.CBE_WALLET_RECEIVER_NAME='Synthetic Company';
@@ -80,17 +91,27 @@ function loadRoute(relative){
    if(spec==='../../lib/checket-verify')return {verifyCheckEtPayment:async ({transactionNumber,receiptFile})=>{
     providerCalls++;
     const reference=String(transactionNumber||receiptFile?.buffer?.toString().match(/FT[A-Z0-9]{8,30}/)?.[0]||'');
-    const common={verified:true,exists:true,providerDuplicate:false,providerHttpStatus:200,providerCode:'verified',
+    const common={verified:true,exists:true,providerSuccess:true,inputMethod:receiptFile?'pdf':'reference',
+      providerDuplicate:false,providerHttpStatus:200,providerCode:'verified',
       bank:'cbe',reportedBank:'cbe',status:'completed',verificationMethod:'official',reportedTransactionNumber:reference,
       amount:100,currency:'ETB',providerCbeAccountCheck:true,providerReceiverCheck:'match',receiverAccountStatus:'exact_match',
       strictReceiverMatchRequested:true,providerCheckStatus:'pass',providerAmountCheck:'match',
       receiverName:'Synthetic Company',transactionDate:new Date().toISOString()};
     if(reference==='FTAPIEMUAUTOAPPROVE01')return {...common,payerName:'An unrelated legitimate payer',
-      receiverAccountStatus:'masked_unverifiable',maskedReceiverSuffix:'0000'};
+      receiverAccountStatus:'masked_unverifiable',maskedReceiverSuffix:'6789',
+      receiverName:'Mrs. Synthetic Company',transactionDate:new Date(Date.now()-10*86400000).toISOString()};
     if(reference==='FTAPIEMUAUTOREJECT01')return {...common,verified:false,providerHttpStatus:422,providerCode:'amount_mismatch',
       providerAmountCheck:'lower',amount:50};
-    if(reference==='FTAPIEMUAUTOWRONG01')return {...common,verified:false,providerHttpStatus:422,providerCode:'account_mismatch',
-      providerReceiverCheck:'mismatch',receiverAccountStatus:'masked_suffix_mismatch',providerCbeAccountCheck:false};
+    if(['FTAPIEMUAUTOWRONG01','FTAPIEMUAUTOWRONG02','FTAPIEMUCHANGEFILE01'].includes(reference)){
+     if(reference==='FTAPIEMUCHANGEFILE01'){
+      const pending=(await db.collection('depositRequests').where('reference','==',reference).get()).docs[0];
+      await pending.ref.update({proofSha256:receiptHash});
+     }
+     return {...common,verified:false,providerSuccess:false,exists:false,providerHttpStatus:422,providerCode:'account_mismatch',
+      reportedTransactionNumber:reference==='FTAPIEMUAUTOWRONG01'?'V2 Alternate receipt ID':'',transactionDate:null,
+      providerReceiverCheck:'unknown',receiverAccountStatus:'not_returned',providerCbeAccountCheck:false};
+    }
+    if(reference==='FTAPIEMUPRECUTOVER01')return {...common,transactionDate:new Date(Date.now()-31*86400000).toISOString()};
     if(reference==='FTAPIEMUAUTODUPLICATE01')return {...common,verified:false,providerHttpStatus:409,providerCode:'duplicate',providerDuplicate:true};
     if(reference==='FTAPIEMUAUTORACE01'){
      await paymentClaimRef(db,reference).create({requestId:'direct-ticket-won-race',lotteryId:'api-test-lottery',status:'consumed'});
@@ -132,11 +153,11 @@ test('synthetic token verification preserves its original authentication time ac
 });
 test('wallet status is public but contains only server-authorized capability booleans',async()=>{
  await db.collection('companyWalletConfig').doc('tigray-lottery').set({companyId:'tigray-lottery',bank:'CBE',
-  receivingAccount:'1000000000000',receivingHolderName:'Synthetic Company'});
+  receivingAccount:walletAccount,receivingHolderName:'Synthetic Company'});
  const status=await customerAction('','wallet-status');
  assert.equal(status.status,200);
  assert.deepEqual(JSON.parse(JSON.stringify(status.result)),{ok:true,capabilities:{registration:true,deposits:true,purchases:true},
-  receivingAccount:{configured:true,bank:'CBE',account:'1000000000000',holderName:'Synthetic Company'}});
+  receivingAccount:{configured:true,bank:'CBE',account:walletAccount,holderName:'Synthetic Company'}});
 });
 test('synthetic wallet API setup',async()=>{
  await Promise.all([
@@ -178,10 +199,10 @@ test('registration requires a verified phone or email token and initializes exac
 test('only General Admin can update the central receiving account and changes are audited',async()=>{
  const denied=await adminAction('assigned','wallet-receiving-account-set',{account:'1000000000009',holderName:'Changed Holder'});
  assert.equal(denied.status,403);
- const saved=await adminAction('general','wallet-receiving-account-set',{account:'1000000000000',holderName:'Synthetic Company'});
+ const saved=await adminAction('general','wallet-receiving-account-set',{account:walletAccount,holderName:'Synthetic Company'});
  assert.equal(saved.status,200,JSON.stringify(saved.result));
  const config=(await db.collection('companyWalletConfig').doc('tigray-lottery').get()).data();
- assert.equal(config.receivingAccount,'1000000000000');assert.equal(config.updatedBy,profiles.general.uid);
+ assert.equal(config.receivingAccount,walletAccount);assert.equal(config.updatedBy,profiles.general.uid);
  const audits=await db.collection('walletFinancialAudits').where('operation','==','wallet_receiving_account_updated').get();
  assert.equal(audits.size,1);
 });
@@ -231,7 +252,7 @@ test('admin HTTP routes allow a single GM attestation of the exact amount withou
  assert.equal(summary.result.ledger.filter(x=>x.type==='deposit_credit').length,1);
  const audit=(await db.collection('walletFinancialAudits').doc('deposit_'+depositId+'_credit').get()).data();
  assert.equal(audit.reviewAttestation,'gm_independent_review');
- assert.equal(audit.receivingAccount,'1000000000000');
+ assert.equal(audit.receivingAccount,walletAccount);
  assert.equal(audit.actorId,profiles.general.uid);
  assert.equal(audit.payerName,undefined);
 });
@@ -374,8 +395,7 @@ test('a separate unsettled purchase is refunded once, preserving cancelled ticke
  assert.equal((await customerAction('buyer','wallet-summary')).result.balanceSantim,5000);
 });
 test('an uncertain receiver remains pending and repeat submission does not call the provider again',async()=>{
- process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
- process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE='authorized';
+ enableSyntheticAuto();
  try{
   const first=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUUNCERTAIN01','100','Synthetic Other'));
   assert.equal(first.status,202,JSON.stringify(first.result));
@@ -387,17 +407,19 @@ test('an uncertain receiver remains pending and repeat submission does not call 
   assert.equal((await db.collection('walletAccounts').doc('tigray-lottery_'+profiles.other.uid).get()).data().balanceSantim,0);
   assert.equal((await db.collection('walletDepositVerificationAttempts').doc(first.result.depositId).get()).data().state,'manual_review');
  }finally{
-  process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';
-  delete process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE;
+  disableSyntheticAuto();
  }
 });
 
 test('automatic receipt verification credits once and confirmed insufficient amount rejects without consuming a claim',async()=>{
- process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
- process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE='authorized';
+ enableSyntheticAuto();
  try{
   const credited=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
   assert.equal(credited.status,200,JSON.stringify(credited.result));assert.equal(credited.result.automaticCredit,true);
+  const attempt=(await db.collection('walletDepositVerificationAttempts').doc(credited.result.depositId).get()).data();
+  const audit=(await db.collection('walletFinancialAudits').doc('deposit_'+credited.result.depositId+'_credit').get()).data();
+  assert.equal(attempt.providerResult.receiverAccountStatus,'masked_unverifiable');
+  assert.equal(attempt.fingerprint,audit.verificationFingerprint);
   assert.equal((await customerAction('other','wallet-summary')).result.balanceSantim,10000);
   const callsAfterCredit=providerCalls;
   const replay=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUAUTOAPPROVE01','100','Synthetic Other'));
@@ -410,26 +432,57 @@ test('automatic receipt verification credits once and confirmed insufficient amo
   assert.equal(rejectedDoc.status,'rejected');assert.equal(rejectedDoc.rejectionCode,'amount_mismatch');
   assert.equal((await paymentClaimRef(db,'FTAPIEMUAUTOREJECT01').get()).exists,false);
  }finally{
-  process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';delete process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE;
+  disableSyntheticAuto();
  }
 });
 test('wrong receivers, provider duplicates and racing permanent claims never create a wallet credit',async()=>{
- process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
- process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE='authorized';
+ enableSyntheticAuto();
  try{
   for(const [reference,code] of [['FTAPIEMUAUTOWRONG01','account_mismatch'],['FTAPIEMUAUTODUPLICATE01','duplicate'],['FTAPIEMUAUTORACE01','duplicate']]){
    const response=await customerAction('buyer','wallet-deposit',depositBody('buyer',reference));
    assert.equal(response.status,200,JSON.stringify(response.result));assert.equal(response.result.status,'rejected');
    const id=response.result.depositId;
-   assert.equal((await db.collection('depositRequests').doc(id).get()).data().rejectionCode,code);
+   const deposit=(await db.collection('depositRequests').doc(id).get()).data();
+   assert.equal(deposit.rejectionCode,code);
+   if(code==='account_mismatch'){
+    assert.equal(deposit.verificationEvidence.reference,reference);
+    assert.equal(deposit.verificationEvidence.provider.reportedTransactionNumber,'V2 Alternate receipt ID');
+    assert.equal(deposit.verificationEvidence.receiptMismatch,true);
+    assert.ok(receiptFiles.has(deposit.proofPath));
+   }
    assert.equal((await db.collection('walletFinancialAudits').doc('deposit_'+id+'_rejected').get()).data().reasonCode,code);
    const claim=await paymentClaimRef(db,reference).get();
    assert.equal(claim.data()?.requestId,reference==='FTAPIEMUAUTORACE01'?'direct-ticket-won-race':undefined);
    assert.equal((await db.collection('walletLedger').doc(id+'_credit').get()).exists,false);
   }
  }finally{
-  process.env.WALLET_AUTO_DEPOSITS_ENABLED='false';delete process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE;
+  disableSyntheticAuto();
  }
+});
+test('wallet cutover fails closed and a missing-reference rejection must still bind to the unchanged original receipt',async()=>{
+ const callsBefore=providerCalls;
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
+ try{
+  const inactive=await customerAction('emailBuyer','wallet-deposit',depositBody('emailBuyer','FTAPIEMUNOCUTOVER01'));
+  assert.equal(inactive.status,202);
+  assert.equal(providerCalls,callsBefore);
+  assert.equal((await db.collection('walletDepositVerificationAttempts').doc(inactive.result.depositId).get()).exists,false);
+  enableSyntheticAuto();
+  const historical=await customerAction('emailBuyer','wallet-deposit',depositBody('emailBuyer','FTAPIEMUPRECUTOVER01'));
+  assert.equal(historical.status,202);
+  assert.ok(historical.result.automaticReviewReasons.includes('payment_or_deposit_before_cutover'));
+  const wrong=await customerAction('emailBuyer','wallet-deposit',depositBody('emailBuyer','FTAPIEMUAUTOWRONG02'));
+  assert.equal(wrong.result.status,'rejected');
+  const saved=(await db.collection('depositRequests').doc(wrong.result.depositId).get()).data();
+  assert.equal(saved.verificationEvidence.reference,'FTAPIEMUAUTOWRONG02');
+  assert.equal(saved.verificationEvidence.provider.reportedTransactionNumber,'');
+  assert.ok(receiptFiles.has(saved.proofPath));
+  const changed=await customerAction('emailBuyer','wallet-deposit',depositBody('emailBuyer','FTAPIEMUCHANGEFILE01'));
+  assert.equal(changed.status,202);
+  assert.equal((await db.collection('walletDepositVerificationAttempts').doc(changed.result.depositId).get()).data().state,'manual_review');
+  assert.equal((await db.collection('walletFinancialAudits').doc('deposit_'+changed.result.depositId+'_rejected').get()).exists,false);
+  assert.equal((await paymentClaimRef(db,'FTAPIEMUCHANGEFILE01').get()).exists,false);
+ }finally{disableSyntheticAuto();}
 });
 
 test('wallet Check.et diagnostics require General Admin, explicit confirmation, and never credit money',async()=>{
@@ -448,7 +501,7 @@ test('wallet Check.et diagnostics require General Admin, explicit confirmation, 
  assert.equal(providerCalls,startCalls+1);
  assert.equal(result.result.diagnostic.verified,true);
  assert.equal(result.result.diagnostic.meetsAutomaticPaymentChecks,false);
- assert.ok(result.result.diagnostic.blockingReasons.includes('receiver_unverified'));
+ assert.ok(result.result.diagnostic.blockingReasons.includes('payment_or_deposit_before_cutover'));
  assert.equal(result.result.diagnostic.payerNameMatches,undefined);
  assert.equal((await db.collection('walletAccounts').doc('tigray-lottery_'+profiles.buyer.uid).get()).data().balanceSantim,before);
  const replay=await adminAction('general','wallet-deposit-diagnose',{depositId,confirmProviderCall:true});

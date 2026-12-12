@@ -110,53 +110,54 @@ async function handleWalletAction(req,res,body){
       receipt=await require('../../lib/checket-private-receipt').readFinalReceipt({lotteryId:scope,proofPath:finalPath,proofMime:proof.mime});
       const extraction=await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
       if(!extraction.ok)throw badRequest('Deposit not submitted: we could not read one clear CBE transaction reference. Upload the original PDF or a clearer screenshot and try again.');
+      const receiptSha256=sha256(receipt.buffer);
       const result=await createDepositRequest(db,{uid:auth.uid,auth,amountEtb:body.amountEtb,
         reference:extraction.reference,legalName:body.legalName,receiver,
-        proof:{path:finalPath,mime:proof.mime,bytes:staged.bytes,md5:staged.md5,extraction}});
+        proof:{path:finalPath,mime:proof.mime,bytes:receipt.buffer.length,md5:staged.md5,sha256:receiptSha256,extraction}});
       depositCreated=result.created;
-      if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
-    let automaticCredit=false,automaticRejection=null,automaticReviewReasons=[];
-    let attemptClaimed=false;
-    if(result.created&&process.env.WALLET_AUTO_DEPOSITS_ENABLED==='true'){
-      try{
-        const claim=await wallet.claimAutomaticDepositVerification(db,{depositId:result.depositId,uid:auth.uid});
-        attemptClaimed=claim.claimed;
-        if(!claim.claimed){automaticReviewReasons=['verification_already_attempted'];}
-        else{
-        const deposit=(await db.collection('depositRequests').doc(result.depositId).get()).data();
-        const account=String(deposit?.receivingAccount||'').replace(/\D/g,''),holderName=String(deposit?.receivingOwner||'');
-        if(!/^\d{8,30}$/.test(account)||holderName.length<2)throw new Error('Wallet receiving account is not configured.');
-        const provider=await require('../../lib/checket-verify').verifyCheckEtPayment({
-          bank:'cbe',receiptFile:receipt,accountNumber:account,
-          expectedAmount:Number(deposit.amountSantim||0)/100});
-        const {assessAutomaticDeposit,automaticDepositRejection,duplicateDepositRejection}=require('../../lib/wallet-deposit-verification');
-        const assessment=assessAutomaticDeposit({deposit,provider,
-          receiver:{account,holderName},providerReceiverAccountAssurance:process.env.CHECK_ET_CBE_RECEIVER_ASSURANCE==='authorized'});
-        automaticReviewReasons=assessment.reasons;
-        let rejection=automaticDepositRejection({deposit,provider});
-        if(!rejection&&assessment.eligible){
-          try{
-            await wallet.creditDeposit(db,{depositId:result.depositId,
-              evidence:assessment.evidence,actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'});
-            automaticCredit=true;
-          }catch(error){
-            if(error.code!=='PAYMENT_REFERENCE_CLAIMED')throw error;
-            rejection=duplicateDepositRejection;
+        if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
+      let automaticCredit=false,automaticRejection=null,automaticReviewReasons=[];
+      let fingerprint,provider;
+      const {assessAutomaticDeposit,automaticDepositRejection,duplicateDepositRejection,automaticDepositEnabled}=require('../../lib/wallet-deposit-verification');
+      if(result.created&&automaticDepositEnabled()){
+        try{
+          const claim=await wallet.claimAutomaticDepositVerification(db,{depositId:result.depositId,uid:auth.uid,receiptSha256});
+          if(!claim.claimed){automaticReviewReasons=[claim.state];}
+          else{
+            fingerprint=claim.fingerprint;
+            const deposit=claim.deposit;
+            provider=await require('../../lib/checket-verify').verifyCheckEtPayment({
+              bank:'cbe',receiptFile:receipt,accountNumber:deposit.receivingAccount,
+              expectedAmount:deposit.amountSantim/100});
+            const automatic={fingerprint,provider};
+            const assessment=assessAutomaticDeposit({deposit,provider,
+              receiver:{account:deposit.receivingAccount,holderName:deposit.receivingOwner}});
+            automaticReviewReasons=assessment.reasons;
+            let rejection=automaticDepositRejection({deposit,provider,receiptBound:true});
+            if(!rejection&&assessment.eligible){
+              try{
+                await wallet.creditDeposit(db,{depositId:result.depositId,
+                  automatic,actorId:'system_auto_deposit',actorRole:'trustedAutoWorker'});
+                automaticCredit=true;
+              }catch(error){
+                if(error.code!=='PAYMENT_REFERENCE_CLAIMED')throw error;
+                rejection=duplicateDepositRejection;
+              }
+            }
+            if(rejection){
+              const rejected=await wallet.rejectAutomaticDeposit(db,{depositId:result.depositId,rejection,automatic});
+              if(!rejected.alreadyProcessed)automaticRejection=rejected.rejection;
+            }
+            else if(!automaticCredit)await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
+              fingerprint,provider,reasons:automaticReviewReasons});
           }
+        }catch(error){
+          automaticReviewReasons=['provider_unavailable_or_unverified'];
+          if(fingerprint)await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
+            fingerprint,provider,reasons:automaticReviewReasons}).catch(()=>{});
+          console.error('wallet auto deposit held for review',{statusCode:error?.statusCode,code:error?.code});
         }
-        if(rejection){
-          const rejected=await wallet.rejectAutomaticDeposit(db,{depositId:result.depositId,rejection,provider});
-          if(!rejected.alreadyProcessed)automaticRejection=rejection;
-        }
-        else await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,
-          state:automaticCredit?'credited':'manual_review',reasons:automaticReviewReasons});
-        }
-      }catch(error){
-        automaticReviewReasons=['provider_unavailable_or_unverified'];
-        if(attemptClaimed)await wallet.finishAutomaticDepositVerification(db,{depositId:result.depositId,state:'manual_review',reasons:automaticReviewReasons}).catch(()=>{});
-        console.error('wallet auto deposit held for review',{statusCode:error?.statusCode,code:error?.code});
       }
-    }
     const status=automaticCredit?'credited':automaticRejection?'rejected':result.status;
     return res.status(status==='pending'?202:200).json({ok:true,...result,status,automaticCredit,automaticReviewReasons,
       message:automaticCredit?'Deposit verified and credited.':automaticRejection?'Deposit rejected: '+automaticRejection.reason:

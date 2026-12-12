@@ -42,17 +42,32 @@ test('GM deposits: 100 ETB minimum, one permanent reference, immutable ledger an
  await deposit('wallet-test-small','wallet-d3',9900,'FTWALLETEMULATOR02');
  await assert.rejects(creditDeposit(db,{depositId:'wallet-test-small',evidence:evidence(9900,'FTWALLETEMULATOR02','wallet-d3'),actorId:'generalAdmin',actorRole:'generalAdmin'}),/Minimum wallet deposit/);
 });
-test('deposit submissions and provider attempts are rate limited and one RF can trigger only one durable attempt',async()=>{
+test('deposit submissions and provider attempts are rate limited and one RF can trigger only one durable attempt',async context=>{
+ process.env.WALLET_AUTO_DEPOSITS_ENABLED='true';
+ process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT=new Date(Date.now()-86400000).toISOString();
+ context.after(()=>{delete process.env.WALLET_AUTO_DEPOSITS_ENABLED;delete process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT;});
  const uid='wallet-rate-user',auth={uid,phone_number:'+251911111112',phone_number_verified:true};
- const receiver={account:'1000000000000',holderName:'Tigray Lottery'};
+ const receiver={account:'1000123456789',holderName:'Synthetic Company'};
+ await db.collection('companyWalletConfig').doc(COMPANY_ID).set({
+  companyId:COMPANY_ID,bank:'CBE',receivingAccount:receiver.account,receivingHolderName:receiver.holderName
+ },{merge:true});
+ const reference='FTRATELIMIT0001',receiptSha256='d'.repeat(64);
+ const proof={path:'payment-proofs/wallet_'+uid+'/fixture.pdf',mime:'application/pdf',bytes:32,sha256:receiptSha256,
+  extraction:{ok:true,reference}};
  await db.collection('customerProfiles').doc(uid).set({uid,companyId:COMPANY_ID,phone:'0911111112',phoneVerified:true,name:'Rate User'});
- const first=await createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT0001',legalName:'Rate User',receiver});
+ const first=await createDepositRequest(db,{uid,auth,amountEtb:'100',reference,legalName:'Rate User',receiver,proof});
  assert.equal(first.created,true);
  const duplicate=await createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT0001',legalName:'Rate User',receiver});
  assert.equal(duplicate.created,false);
- assert.equal((await claimAutomaticDepositVerification(db,{depositId:first.depositId,uid})).claimed,true);
- assert.equal((await claimAutomaticDepositVerification(db,{depositId:first.depositId,uid})).claimed,false);
- await finishAutomaticDepositVerification(db,{depositId:first.depositId,state:'manual_review',reasons:['receiver_unverified']});
+ const request={depositId:first.depositId,uid,receiptSha256};
+ assert.equal((await claimAutomaticDepositVerification(db,{...request,receiptSha256:'0'.repeat(64)})).claimed,false);
+ const claim=await claimAutomaticDepositVerification(db,request);
+ assert.equal(claim.claimed,true);
+ assert.equal((await claimAutomaticDepositVerification(db,request)).claimed,false);
+ await finishAutomaticDepositVerification(db,{depositId:first.depositId,fingerprint:claim.fingerprint,reasons:['receiver_unverified']});
+ const futureCutoff=process.env.WALLET_CBE_AUTO_DEPOSIT_START_AT;
+ await db.collection('depositRequests').doc(first.depositId).update({createdAt:new Date(Date.parse(futureCutoff)-1)});
+ assert.equal((await claimAutomaticDepositVerification(db,request)).state,'deposit_before_cutover_or_automation_disabled');
  for(let i=2;i<=6;i++)await createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT000'+i,legalName:'Rate User',receiver});
  await assert.rejects(createDepositRequest(db,{uid,auth,amountEtb:'100',reference:'FTRATELIMIT0007',legalName:'Rate User',receiver}),/Too many/);
  const attempt=(await db.collection('walletDepositVerificationAttempts').doc(first.depositId).get()).data();
