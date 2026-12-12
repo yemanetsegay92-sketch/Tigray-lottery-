@@ -115,7 +115,7 @@ async function handleWalletAction(req,res,body){
         reference:extraction.reference,legalName:body.legalName,receiver,
         proof:{path:finalPath,mime:proof.mime,bytes:receipt.buffer.length,md5:staged.md5,sha256:receiptSha256,extraction}});
       depositCreated=result.created;
-        if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
+      if(!result.created)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
       let automaticCredit=false,automaticRejection=null,automaticReviewReasons=[];
       let fingerprint,provider;
       const {assessAutomaticDeposit,automaticDepositRejection,duplicateDepositRejection,automaticDepositEnabled}=require('../../lib/wallet-deposit-verification');
@@ -158,10 +158,10 @@ async function handleWalletAction(req,res,body){
           console.error('wallet auto deposit held for review',{statusCode:error?.statusCode,code:error?.code});
         }
       }
-    const status=automaticCredit?'credited':automaticRejection?'rejected':result.status;
-    return res.status(status==='pending'?202:200).json({ok:true,...result,status,automaticCredit,automaticReviewReasons,
-      message:automaticCredit?'Deposit verified and credited.':automaticRejection?'Deposit rejected: '+automaticRejection.reason:
-        !result.created?'This deposit was already submitted. Current status: '+status+'.':'Deposit submitted for payment review.'});
+      const status=automaticCredit?'credited':automaticRejection?'rejected':result.status;
+      return res.status(status==='pending'?202:200).json({ok:true,...result,status,automaticCredit,automaticReviewReasons,
+        message:automaticCredit?'Deposit verified and credited.':automaticRejection?'Deposit rejected: '+automaticRejection.reason:
+          !result.created?'This deposit was already submitted. Current status: '+status+'.':'Deposit submitted for payment review.'});
     }catch(error){
       if(!depositCreated)await finalFile.delete({ignoreNotFound:true}).catch(()=>{});
       throw error;

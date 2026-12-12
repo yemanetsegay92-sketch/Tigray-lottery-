@@ -400,7 +400,7 @@ test('an uncertain receiver remains pending and repeat submission does not call 
   const first=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUUNCERTAIN01','100','Synthetic Other'));
   assert.equal(first.status,202,JSON.stringify(first.result));
   assert.equal(first.result.automaticCredit,false);
-  assert.ok(first.result.automaticReviewReasons.includes('receiver_unverified'));
+  assert.ok(first.result.automaticReviewReasons.includes('provider_account_check_not_established'));
   const second=await customerAction('other','wallet-deposit',depositBody('other','FTAPIEMUUNCERTAIN01','100','Synthetic Other'));
   assert.equal(second.status,202);assert.equal(second.result.created,false);
   assert.equal(providerCalls,1,'Duplicate RF must not invoke Check.et twice');
