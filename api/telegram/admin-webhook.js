@@ -68,8 +68,17 @@ module.exports=async(req,res)=>{
     if(expected && provided!==expected) return res.status(403).json({ok:false,error:'Admin webhook secret mismatch'});
 
     const update=await readBody(req);
-    if(update?.business_message){
+    if(update?.business_message || update?.edited_business_message || update?.deleted_business_messages){
       if(!expected) return res.status(403).json({ok:false});
+      try{
+        const consumed=await require('../../lib/yoas/intake.cjs').receive(update,{
+          adminDb,adminBotToken:require('./_lib').adminBotToken
+        });
+        if(consumed || !update.business_message) return res.status(200).json({ok:true});
+      }catch{
+        // Leave delivery unconfirmed for a Telegram retry. No payload/error logging.
+        return res.status(503).json({ok:false});
+      }
       // One meeting only. Close at midnight in Ethiopia after December 19.
       if(process.env.VERCEL_ENV==='production' && process.env.TELEGRAM_CHAT_DEMO_ENABLED!=='false' &&
           Date.now()<Date.parse('2026-12-20T00:00:00+03:00')){
