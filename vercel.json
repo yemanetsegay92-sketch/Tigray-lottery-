@@ -1,6 +1,9 @@
 {
   "cleanUrls": true,
   "trailingSlash": false,
+  "rewrites": [
+    { "source": "/api/telegram/desktop-intake", "destination": "/api/telegram/admin-status?yoasDesktop=1" }
+  ],
   "headers": [
     {
       "source": "/customer-password-reset(\\.html)?",
@@ -24,6 +27,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/yoas-pilot-routing": false,
       "codex/yoas-unattended-intake": false,
       "fix/wallet-cbe-verification-parity": false,
       "fix/wallet-receipt-deposit-approval": false,

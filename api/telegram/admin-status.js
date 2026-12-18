@@ -3,6 +3,9 @@ const { getAuth } = require('firebase-admin/auth');
 const { verifyAdminIdentity } = require('../../lib/admin-auth');
 
 module.exports = async (req,res)=>{
+  // Keep the existing GET contract. The desktop POST has independent device authentication.
+  if(req.method==='POST' && req.query?.yoasDesktop==='1')
+    return require('../../lib/yoas/desktop-intake.cjs')(req,res);
   if(req.method!=='GET') return res.status(405).json({ok:false,error:'Method not allowed'});
   try{
     const authz=req.headers.authorization||'';

@@ -23,7 +23,10 @@ Object.assign(process.env,env,{TELEGRAM_ADMIN_BOT_TOKEN:'fixture'});
 const app=initializeApp({projectId});
 const db=getFirestore(app);
 const webhook=require('../api/telegram/admin-webhook');
-const desktop=require('../api/telegram/desktop-intake');
+const desktop=require('../api/telegram/admin-status');
+const route=require('../vercel.json').rewrites.find(r=>r.source==='/api/telegram/desktop-intake');
+const mapped=new URL(route.destination,'http://localhost');
+assert.equal(mapped.pathname,'/api/telegram/admin-status');
 const cfg=settings(env);
 const mailbox=chat=>db.collection('yoasDesktopMailboxes').doc(cfg.chats.get(chat)).collection('yoasDesktopEvents');
 const http=global.fetch;
@@ -55,6 +58,7 @@ const gateway=createServer(async(req,res)=>{
   let text='';
   for await(const chunk of req)text+=chunk;
   req.body=JSON.parse(text||'{}');
+  if(req.url==='/desktop')req.query=Object.fromEntries(mapped.searchParams);
   await (req.url==='/webhook'?webhook:desktop)(req,res);
 });
 const post=(path,body,headers={})=>http(url+path,{
@@ -93,6 +97,8 @@ after(async()=>{
 test('both HTTP boundaries reject unauthorized traffic and do not leak data',async()=>{
   const body={business_message:message(202,1,'Fiction Sample')};
   assert.equal((await post('/webhook',body)).status,403);
+  assert.equal((await post('/admin-status',{})).status,405);
+  assert.equal((await http(url+'/admin-status')).status,401);
   const auth={authorization:'Bearer '+token};
   for(const headers of [{},{authorization:'Bearer wrong'},{...auth,origin:'https://example.invalid'}]){
     const res=await post('/desktop',{op:'next'},headers);
