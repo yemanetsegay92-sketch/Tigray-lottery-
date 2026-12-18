@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<title>YOAS | Clipboard desk</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f4;color:#122e3a;font:16px/1.45 Segoe UI,Arial,sans-serif}header{background:#102f3e;color:white;padding:18px 5%;display:flex;align-items:center;justify-content:space-between;font-weight:bold}em{font-style:normal;color:#90ecd5;letter-spacing:2px}main{width:min(1010px,94%);margin:30px auto}h1,h2,p{margin:0 0 12px}h1{font-size:32px;letter-spacing:-1px}h2{font-size:19px}small,p{color:#405965}button,select,input{font:inherit;border:1px solid #bccbd1;border-radius:8px;padding:10px 13px;background:white;color:#142f3b}button{font-weight:600;cursor:pointer}button:hover{border-color:#087260}button:disabled{opacity:.5;cursor:default}.go{background:#006856;color:white;border-color:#006856}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}section{border-radius:15px;background:white;border:1px solid #d6dfe2;padding:22px}label{display:block;font-size:14px;font-weight:600;margin-bottom:12px}input:not([type=checkbox]){width:100%;margin-top:4px;font-size:16px}#drop{display:grid;place-items:center;min-height:210px;margin:15px 0;border:2px dashed #afc5cb;border-radius:10px;background:#f7fafb;overflow:hidden}img{width:100%;max-height:265px;object-fit:contain}#status{background:#def3ed;color:#015748;padding:12px 16px;border-radius:8px;margin-top:14px;font-weight:600}#status.bad{background:#ffebdd;color:#842f00}footer{font-size:14px;color:#4f636b}input[type=checkbox]{accent-color:#006856;width:17px;height:17px;vertical-align:middle}a{color:#006856} [hidden]{display:none!important}@media(max-width:720px){.grid{grid-template-columns:1fr}main{margin:16px auto}section{padding:14px}}
+</style>
+<header><span><em>YOAS</em> &nbsp; / &nbsp; Tigray Lottery</span><span>CLIPBOARD ONLY</span></header>
+<main><h1>Clipboard desk</h1><p>Use fictional details and sample pictures only. Keep one chat open per session.</p>
+<div class="row"><select id="channel" aria-label="Source"><option>Telegram</option><option>WhatsApp</option><option>imo</option></select><button class="go" id="arm">Start 60s capture</button><button id="sample">Try a sample</button><button id="reset">Clear & stop</button></div>
+<div role="status" id="status">Paste an image and details in either order, or try a sample.</div>
+<div class="grid"><section><h2>01 &nbsp; Sample image</h2><p>Copy a picture, then press Ctrl+V here. You can also drop a PNG or JPEG.</p>
+<div id="drop"><span id="empty">Drop image here</span><img id="photo" hidden alt="Sample preview"></div>
+<input type="file" hidden id="upload" accept="image/png,image/jpeg,image/webp"><div class="row"><button id="choose">Choose image</button><a id="download" hidden download="Demo-Sample.png">Save sample image</a></div>
+</section><section><h2>02 &nbsp; Review the match</h2>
+<label>Name<input id="person" placeholder="Demo Guest" maxlength="85" autocomplete="off"></label>
+<label>Ethiopian phone<input id="phone" placeholder="0900000000" maxlength="18" autocomplete="off"></label>
+<p>This clipboard session stays separate from the automatic inbox. Check both items against a single test chat, then clear the session.</p></section></div>
+<footer>Clipboard capture reads new images and text from any app while armed. No chat access or automatic sending. Copy only test data.  No bank or lottery connection.</footer>
+</main>
+<script>
+const $=s=>document.getElementById(s);
+let imageHash='',session=null,version=0,locked=false,busy=false,timer;
+function say(s,b=false){$('status').textContent=s;$('status').className=b?'bad':''}
+function stop(){session?.abort();session=null;clearInterval(timer);$('arm').textContent='Start 60s capture'}
+function reset(){stop();version++;busy=locked=false;imageHash='';
+ for(const k of ['person','phone','upload'])$(k).value='';
+ for(const k of ['photo','download'])$(k).hidden=true;
+ $('photo').removeAttribute('src');$('empty').hidden=false;say('Ready for one conversation.')}
+function problem(){stop();locked=true;say('Multiple items detected. Clear this session and use one chat at a time.',true)}
+function progress(){if(locked)return;
+ if(imageHash&&$('person').value&&$('phone').value){stop();say('Pair ready. Check the name, phone and picture in the source chat.')}
+ else say((imageHash?'Picture received. Waiting for details.':'Details received. Waiting for picture.')+(session?' Capture is ON.':''))}
+function details(txt){
+ const m=txt.trim().match(/^([\p{L}\p{M} .'’\-\s]{1,85})\s+((?:0|\+251)[79]\d{8})$/u);
+ if(!m||!/[\p{L}]/u.test(m[1]))return false;
+ if(locked)return true;if($('person').value||$('phone').value){problem();return true}
+ $('person').value=m[1].trim().replace(/\s+/g,' ');$('phone').value=m[2].replace(/^\+251/,'0');progress();return true}
+async function picture(file){
+ if(locked)return;if(busy||imageHash)return problem();
+ const v=version;busy=true;
+ try{
+ if(!file||file.size>8000000||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error();
+ const bitmap=await createImageBitmap(file);if(bitmap.width*bitmap.height>16000000)throw Error();
+ const cv=document.createElement('canvas');cv.width=bitmap.width;cv.height=bitmap.height;
+ const ctx=cv.getContext('2d');ctx.drawImage(bitmap,0,0);bitmap.close();
+ const digest=await crypto.subtle.digest('SHA-256',ctx.getImageData(0,0,cv.width,cv.height).data);
+ if(v!==version||locked)return;
+ imageHash=Array.from(new Uint8Array(digest)).join('-');$('photo').src=cv.toDataURL();$('photo').hidden=false;$('empty').hidden=true;progress()
+ }catch{if(v===version){stop();say('Use a PNG, JPEG or WebP under 8 MB and 16 megapixels.',true)}}finally{if(v===version)busy=false}}
+$('reset').onclick=reset;$('choose').onclick=()=>$('upload').click();$('upload').onchange=e=>picture(e.target.files[0]);
+document.onpaste=e=>{const d=e.clipboardData;if(d.files.length){e.preventDefault();d.files.length===1?picture(d.files[0]):problem()}else if(details(d.getData('text/plain')))e.preventDefault()};
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();e.dataTransfer.files.length===1?picture(e.dataTransfer.files[0]):problem()};
+$('sample').onclick=async()=>{
+ reset();const cv=document.createElement('canvas');cv.width=760;cv.height=420;const c=cv.getContext('2d');
+ c.fillStyle='#113645';c.fillRect(0,0,760,420);c.fillStyle='#93edd3';c.font='bold 29px Arial';c.fillText('YOAS   /   TEST IMAGE',48,74);
+ c.fillStyle='white';c.font='bold 65px monospace';c.fillText('DEMO-4821',48,205);c.font='32px Arial';c.fillText('No payment made',48,290);c.fillText('Sample for staff training',48,345);
+ $('download').href=cv.toDataURL();$('download').hidden=false;details('Demo Guest 0900000000');
+ const v=version;cv.toBlob(b=>{if(v===version)picture(b)})};
+if(location.protocol==='file:'){$('arm').hidden=true;say('Paste mode · Start.cmd enables automatic Windows clipboard capture.')}
+$('arm').onclick=async()=>{
+ if(session){stop();say('Capture stopped.');return}
+ if(locked||busy||imageHash||$('person').value||$('phone').value)return say('Clear the previous session first.',true);
+ const controller=new AbortController();session=controller;
+ $('arm').textContent='Stop capture';say('Starting Windows helper. Wait for the ready message.');
+ const end=Date.now()+60000;
+ timer=setInterval(()=>{const left=Math.ceil((end-Date.now())/1000);if(left<=0){stop();say('Capture ended. Paste any remaining item manually.')}else $('arm').textContent='Stop capture · '+left+'s'},500);
+ try{
+ const r=await fetch(location.href,{method:'POST',headers:{'X-Desk':location.pathname.slice(1)},signal:controller.signal});
+ if(!r.ok)throw Error();const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let buffer='';
+ while(session===controller){
+ const result=await reader.read();if(result.done)break;buffer+=result.value;
+ let n;
+ while((n=buffer.indexOf('\n'))>=0&&session===controller){
+ const item=JSON.parse(buffer.slice(0,n));buffer=buffer.slice(n+1);
+ if(item.kind==='ready')say('Capture is ON. Copy one sample photo and one name + phone from the same chat.');
+ else if(item.kind==='details')details(item.value);
+ else if(item.kind==='image')await picture(new Blob([Uint8Array.from(atob(item.value),c=>c.charCodeAt(0))],{type:'image/png'}));
+ else throw Error();
+ }}
+ }catch{}
+ if(session===controller){stop();say('Capture ended. Use Ctrl+V to paste any remaining item here.',true)}
+};
+window.onpagehide=stop;
+</script></html>

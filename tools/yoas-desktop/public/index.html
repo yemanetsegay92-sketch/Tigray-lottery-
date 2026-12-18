@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YOAS • Request inbox</title>
+<link rel="stylesheet" href="/desk.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <div class="brand">
+      <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+        <path fill="#6fe6ce" d="M1 4h9l12 14v13h-8V20z"/>
+        <path fill="white" d="M25 4h10L24 17l-5-6z"/>
+        <path fill="#2a9486" d="M14 20l8-2v6l-8 7z"/>
+      </svg>
+      <strong>YOAS</strong><i></i><span>Tigray Lottery</span>
+    </div>
+    <div class="tools">
+      <a id="clipboard" target="_blank" rel="noopener noreferrer" data-icon="clipboard" data-t="clip"></a>
+      <i></i><button id="language" data-icon="globe">ትግርኛ</button>
+      <button id="info" data-icon="help" aria-label="Help"></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <div><h1 data-t="inbox"></h1>
+      <div class="subline">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-label="Telegram"><circle cx="12" cy="12" r="12" fill="#2a9dde"/><path fill="white" d="m5 11 13-5q1-.3.7 1l-2.2 11q-.2.8-1.2.3l-5.1-3.8q-.6-.4 0-1l5.2-5-7.1 4.3z"/></svg>
+        <span>Telegram</span><b>·</b><span>Yoas Technology</span>
+        <button id="mode" class="mode" aria-live="polite"></button>
+      </div>
+    </div>
+    <div class="controls">
+      <span class="muted" id="lastSync"></span>
+      <button class="btn primary" id="toggle" disabled>Start</button>
+    </div>
+  </div>
+  <div id="notice" role="status" hidden></div>
+  <div id="metrics"></div>
+  <div class="workspace">
+    <section class="queue">
+      <div class="bar">
+        <h2 data-t="requests"></h2>
+        <select id="filter" aria-label="Filter by status"></select>
+      </div>
+      <div id="rows"></div>
+    </section>
+    <section id="detail"></section>
+  </div>
+  <footer><span id="privacy" data-icon="lock" data-t="privacy"></span><button id="clear" data-t="clear" data-icon="trash"></button></footer>
+</main>
+<dialog id="help">
+  <div class="dialogbar"><h2 data-t="guide"></h2><button class="x" data-icon="x"></button></div>
+  <div id="instructions"></div>
+</dialog>
+<dialog id="confirm">
+  <div class="dialogbar"><h2 id="prompt"></h2><button class="x" data-icon="x"></button></div>
+  <p id="explain"></p>
+  <div class="buttons">
+    <button class="btn x" data-t="cancel"></button><button class="btn primary" id="proceed"></button>
+  </div>
+</dialog>
+<dialog id="zoom">
+  <div class="dialogbar"><h2 data-t="image"></h2><button class="x" data-icon="x"></button></div>
+  <img id="large" alt="Screenshot">
+</dialog>
+</body>
+</html>

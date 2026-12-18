@@ -24,6 +24,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/yoas-unattended-intake": false,
       "fix/wallet-cbe-verification-parity": false,
       "fix/wallet-receipt-deposit-approval": false,
       "fix/admin-mfa-backup-recovery": false,
