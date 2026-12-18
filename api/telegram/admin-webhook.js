@@ -68,6 +68,22 @@ module.exports=async(req,res)=>{
     if(expected && provided!==expected) return res.status(403).json({ok:false,error:'Admin webhook secret mismatch'});
 
     const update=await readBody(req);
+    if(update?.business_message){
+      if(!expected) return res.status(403).json({ok:false});
+      // One meeting only. Close at midnight in Ethiopia after December 19.
+      if(process.env.VERCEL_ENV==='production' && process.env.TELEGRAM_CHAT_DEMO_ENABLED!=='false' &&
+          Date.now()<Date.parse('2026-12-20T00:00:00+03:00')){
+        try{
+          await require('../../lib/telegram-chat-demo.cjs').receive(update.business_message,{
+            adminDb,adminTelegram,secret:expected,now:Math.floor(Date.now()/1000)
+          });
+        }catch{
+          console.error('Telegram demo update failed');
+          return res.status(503).json({ok:false});
+        }
+      }
+      return res.status(200).json({ok:true});
+    }
     console.log('Telegram ADMIN update:',JSON.stringify({
       update_id:update?.update_id??null,
       text:update?.message?.text||null,
