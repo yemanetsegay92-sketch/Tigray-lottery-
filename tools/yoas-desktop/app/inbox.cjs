@@ -26,6 +26,8 @@ function summarize(row) {
       p.flags.length && 'alert'].filter(Boolean)
   }));
   return { id:row.id, number:row.number, chat:row.chat, at:row.last, names, phones, images,
+    documents:row.parts.filter(p=>p.image && !p.image.data).map(p=>p.image.id),
+    bridge:row.bridge && {pilot:row.bridge.pilot,status:row.bridge.status,amountMinor:row.bridge.amountMinor,quantity:row.bridge.quantity},
     flags:[...flags], timeline, state, version:row.version, repeats:row.repeats };
 }
 
@@ -67,6 +69,7 @@ function invalidate(db, scope, ids, reason) {
     const filtered = row.parts.filter(p => !ids.includes(p.mid));
     if (filtered.length === row.parts.length) continue;
     row.parts = filtered;
+    if(row.bridge)row.bridge={status:row.bridge.status,pilot:row.bridge.pilot};
     row.flags.push(reason);
     row.closed = false;
     row.timedOut = false;
@@ -75,11 +78,19 @@ function invalidate(db, scope, ids, reason) {
   }
 }
 
+function roomForImage(db,image,time=now()) {
+  const used=db.rows.reduce((sum,r)=>r.first<=time-TTL ? sum :
+    sum+r.parts.reduce((n,p)=>n+(p.image?.size||0),0),0);
+  const size=(image.document?0:image.bytes.length)+(image.original?.length||0);
+  return used+size<=32_000_000 ? size : null;
+}
+
 function accept(db, scope, message, image, imageError) {
   const mid = message.message_id, at = message.date;
   const event = scope + ':' + mid;
   if (db.seen[event]) { db.duplicates++; return; }
   const part = {mid, at, ...(message.fields || parse(message.text || message.caption))};
+  if(message.source){part.source=message.source;part.batch=message.batch;}
   if (imageError) part.flags.push(imageError);
   if (!part.names.length && !part.phones.length && !part.flags.length && !image) return;
   // Incoming Telegram messages can be delayed together while the PC is offline.
@@ -99,7 +110,7 @@ function accept(db, scope, message, image, imageError) {
   const existing = row && summarize(row);
   db.seen[event] = {at};
   if (image) {
-    const keys = image.bytes ? [hash(image.bytes)] : [];
+    const keys = image.bytes ? [hash(image.original||image.bytes)] : [];
     if (image.unique) keys.push(hash('telegram:' + image.unique));
     const previous = keys.map(key => db.fingerprints[key]).find(Boolean);
     if (previous) {
@@ -107,11 +118,11 @@ function accept(db, scope, message, image, imageError) {
       if (previous.row !== row?.id) part.flags.push('reused');
     } else if (!image.bytes) part.flags.push('imageError');
     else {
-      const bytes = db.rows.reduce((sum, r) =>
-        sum + r.parts.reduce((n, p) => n + (p.image?.size || 0), 0), 0);
-      if (bytes + image.bytes.length > 32_000_000) part.flags.push('storage');
+      const size=roomForImage(db,image);
+      if (size===null) part.flags.push('storage');
       else {
-        part.image = {id:randomUUID(), size:image.bytes.length, data:image.bytes.toString('base64')};
+        part.image = {id:randomUUID(), size, data:image.document?null:image.bytes.toString('base64')};
+        if(image.original)part.image.original=image.original.toString('base64');
         part.keys = keys;
       }
     }
@@ -124,6 +135,13 @@ function accept(db, scope, message, image, imageError) {
     row.repeats++;
     row.version++;
     return;
+  }
+  // Retain overflow originals separately. Both groups need human review.
+  if (row && row.parts.length>=20 && part.image?.original) {
+    if (!row.flags.includes('limit')) row.flags.push('limit');
+    row.version++;
+    part.flags.push('limit');
+    row=null;
   }
   if (!row) {
     row = {id:randomUUID(), number:++db.serial, scope, chat:hash(scope).slice(0,6).toUpperCase(),
@@ -142,4 +160,4 @@ function accept(db, scope, message, image, imageError) {
   row.version++;
 }
 
-module.exports = {fresh, now, expire, accept, invalidate, summarize, close, TTL, WINDOW, hash};
+module.exports = {fresh, now, expire, accept, invalidate, summarize, close, TTL, WINDOW, hash, roomForImage};

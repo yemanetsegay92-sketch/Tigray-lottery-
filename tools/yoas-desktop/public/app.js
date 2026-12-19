@@ -5,6 +5,28 @@ if (key) sessionStorage.setItem('localKey',key);
 history.replaceState(null,'','/');
 let ti=false, model, selected, filter='all', reveal=false, refreshID=0, follow=true;
 const labels = {
+  pilot:['Restricted checkout · test 222','ውሱን ሕቶ · test 222'],
+  pilotNote:['Payment verification is separate. Check the admin dashboard for the result.','ክፍሊት በይኑ ይረጋገጽ። ውጽኢቱ ኣብ ናይ ምምሕዳር ገጽ ርአ።'],
+  pilotPrivacy:['test 222 · Automatic submission requested · 24-hour inbox · No replies','test 222 · ርእሰ ሰር ሕቶ · መልእኽቲ ን24 ሰዓት · መልሲ የለን'],
+  pilot_disabled:['Submission window closed. Review manually.','ግዜ ሕቶ ተዓጽዩ። ብኢድ ኣረጋግጽ።'],
+  conversation_changed:['Conversation changed. Check all messages.','ዝርርብ ተቐይሩ። ኩሎም መልእኽትታት ኣረጋግጽ።'],
+  lab:['Isolated test · test 222','ናይ ፈተና ጥራይ · test 222'],
+  archiveFull:['Storage full · receipt queued until expiry','መኽዘን መሊኡ · ቅብሊት ኣብ መስርዕ ኣሎ'],
+  labNote:['Simulated checkout. Payment approval requires separate verification.','ናይ ፈተና ሕቶ። ክፍሊት ብፍሉይ ክረጋገጽ ኣለዎ።'],
+  labSubmitted:['Submitted for verification','ንምርግጋጽ ተላኢኹ'],
+  labReceipt:['Original receipt retained privately','ዋና ቅብሊት ብምስጢር ተዓቂቡ'],
+  labQuantity:['tickets requested','ዝተሓተቱ ትኬታት'],
+  unsupported_amount:['Amount must be 10, 20, 30, 40 or 50 ETB.','መጠን ገንዘብ 10፣ 20፣ 30፣ 40 ወይ 50 ብር ክኸውን ኣለዎ።'],
+  unclear_amount:['Amount missing or ambiguous.','መጠን ገንዘብ ኣይተነጸረን።'],
+  original_missing:['Original file missing.','ዋና ፋይል የለን።'],
+  reference_missing_or_ambiguous:['Check the transaction reference.','መለለዪ ቁጽሪ ኣረጋግጽ።'],
+  receipt_format_or_size:['Check receipt format or size.','ዓይነት ወይ ዓቐን ፋይል ኣረጋግጽ።'],
+  lottery_unavailable:['Lottery settings require review.','ኩነታት ዕጫ ኣረጋግጽ።'],
+  checkout_changed:['Checkout changed. Check the receipt and price.','ሕቶ ተቐይሩ። ቅብሊትን ዋጋን ኣረጋግጽ።'],
+  upload_rejected:['Receipt upload rejected.','ቅብሊት ኣይተቐበሎን።'],
+  duplicate_receipt:['Receipt already used.','ቅብሊት ድሮ ተጠቒምካሉ።'],
+  uncertain_submission:['Check the existing request before retrying.','ዝተላእከ ሕቶ ኣረጋግጽ።'],
+  bridge_error:['Submission interrupted. Check manually.','ሕቶ ተቛሪጹ። ብኢድ ኣረጋግጽ።'],
   startSync:['Start sync','ምውህሃድ ጀምር'],stopSync:['Stop sync','ምውህሃድ ደው ኣብል'],
   starting:['Connecting…','ይራኸብ ኣሎ…'],connected:['Connected','ተራኺቡ'],syncing:['Syncing…','የወሃህድ ኣሎ…'],
   stopped:['Sync stopped','ደው ኢሉ'],retry:['Offline · retrying','ርክብ የለን · ደጊሙ ይፍትን ኣሎ'],
@@ -158,6 +180,10 @@ function detail(r) {
   const pics=el('div','picture');
   if(!r.images.length) {pics.classList.add('emptyshot');pics.append(icon('image'),t('missing'));}
   for(const id of r.images) {
+    if (r.documents?.includes(id)) {
+      pics.append(el('span','muted',t('labReceipt')));
+      continue;
+    }
     const button=el('button'),img=el('img'),indicator=el('span');
     img.alt=t('image');
     button.title=t('image');
@@ -168,6 +194,19 @@ function detail(r) {
     loadShot(id,img);
   }
   box.append(info,pics);body.append(box);
+  if(r.bridge){
+    const b=r.bridge;
+    const panel=el('div','labpanel'),label=el('div','lablabel');
+    label.append(el('span','',t(b.pilot?'pilot':'lab')),el('strong','',b.status==='submitted'?t('labSubmitted'):t('review')));
+    panel.append(label);
+    if(Number.isInteger(b.amountMinor)){
+      const total=el('div','labtotal');
+      total.append(el('strong','',(b.amountMinor/100).toFixed(2)+' ETB'));
+      if(b.quantity)total.append(el('span','',b.quantity+' '+t('labQuantity')));
+      panel.append(total);
+    }
+    body.append(panel);
+  }
   if(r.flags.length) body.append(decorate(el('div','hint review'),'review',r.flags.map(t).join(' ')));
   const timeline=el('div','timeline'),ol=el('ol');
   timeline.append(el('h3','',t('arrival')),ol);
@@ -180,7 +219,7 @@ function detail(r) {
   if(r.repeats) timeline.append(decorate(el('div','tally'),'duplicates',t('duplicates')+' · '+r.repeats));
   body.append(timeline);
   const bottom=el('div','detailbottom');
-  bottom.append(el('span','muted',t(r.state+'Note')));
+  bottom.append(el('span','muted',t(r.state==='matched'&&r.bridge?.status==='submitted'?(r.bridge.pilot?'pilotNote':'labNote'):r.state+'Note')));
   if(r.state!=='closed') {
     const button=decorate(el('button','btn'),'closed',t('next'));
     button.onclick=()=>ask('next','closeHelp',()=>post('/close',{id:r.id,version:r.version}));
@@ -189,6 +228,8 @@ function detail(r) {
   target.replaceChildren(top,body,bottom);
 }
 function render() {
+  const privacy=model.pilot?'pilotPrivacy':model.rows.some(r=>r.bridge?.pilot)?'pilot':'privacy';
+  $('privacy').replaceChildren(icon('lock'),t(privacy));
   const counts={all:model.rows.length,duplicates:model.duplicates};
   for (const k of filterTypes.slice(1)) counts[k]=model.rows.filter(r=>r.state===k).length;
   $('metrics').replaceChildren(...['all','matched','waiting','review','duplicates'].map(s=>{

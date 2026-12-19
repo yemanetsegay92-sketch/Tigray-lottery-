@@ -230,12 +230,18 @@ async function authorizeReceiptUpload(body, res) {
   });
 }
 
-module.exports = async (req, res) => {
+module.exports = (req, res) => createRequest(req, res);
+
+async function createRequest(req, res, submission = null) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'Method not allowed.' });
   try {
-    const body = readBody(req);
+    const body = submission ? submission.body : readBody(req);
     res.setHeader('Cache-Control','no-store');
     assertReasonableBody(req, body);
+    if (!submission && body.action === 'yoas-submit-test-222') {
+      return require('../../lib/yoas/submit.cjs').submit(req,res,body,adminDb,
+        context=>createRequest(req,res,context));
+    }
     if(['customer-password-reset','customer-password-redeem'].includes(body.action)){
       const {normalizedRecoveryEmail,enqueueCustomerRecovery,reserveRedemption}=require('../../functions/customer-password-recovery');
       const {validRecoveryToken,validNewPassword,redeemRecoveryToken}=require('../../functions/customer-recovery-token');
@@ -299,6 +305,7 @@ module.exports = async (req, res) => {
     await enforcePublicPurchaseLimit(req, 'submit', adminDb);
     const db = adminDb();
     const lotterySnap = await db.collection('lotteries').doc(lotteryId).get();
+    if (submission && !lotterySnap.exists) throw badRequest('Lottery unavailable.');
     if (!lotterySnap.exists) return res.status(404).json({ ok: false, error: 'Lottery not found.' });
     const lottery = lotterySnap.data();
     if (lottery.status !== 'active') throw badRequest('This lottery is not currently open.');
@@ -360,7 +367,10 @@ module.exports = async (req, res) => {
       // Deleting staged bytes frees storage. The finalized copy is never
       // authorized by the client's temporary signed upload policy.
       try { await staged.file.delete({ ignoreNotFound: true, ifGenerationMatch: staged.generation }); }
-      catch (error) { console.error('staged proof cleanup failed:', error); }
+      catch (error) {
+        if (submission) throw error;
+        console.error('staged proof cleanup failed:', error);
+      }
       Object.assign(requestData, {
         proofPath: finalPath,
         proofMime: proof.mime,
@@ -372,10 +382,18 @@ module.exports = async (req, res) => {
       uploadClaimRef = db.collection('receiptUploadClaims').doc(proofHash(proof.session));
     }
     try {
-      let receiptExtraction=null;
+      // This additional constraint runs only in the disposable YOAS emulator.
+      const lab = !submission && process.env.YOAS_BRIDGE_LAB === 'true' && process.env.GCLOUD_PROJECT === 'demo-yoas-intake' &&
+        process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8080' && db.projectId === 'demo-yoas-intake';
+      let labDigest, receiptExtraction=null;
       if(proof && process.env.LOTTERY_CBE_RECEIPT_OCR_ENABLED==='true' && require('../../lib/cbe-auto-eligibility').cbeAccounts(lottery).length){
         const receipt=await require('../../lib/checket-private-receipt').readFinalReceipt(requestData);
-        receiptExtraction=await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
+        if (lab) labDigest=sha256(receipt.buffer);
+        // The server has already run OCR on the authenticated Telegram bytes.
+        // Reuse its result only when the finalized private file matches exactly.
+        if (submission && sha256(receipt.buffer)!==submission.digest) throw badRequest('Proof changed.');
+        receiptExtraction=submission ? submission.extraction :
+          await require('../../lib/cbe-receipt-reference').extractReferenceFromReceipt({...receipt,bank:'cbe'});
         requestData.receiptExtraction=receiptExtraction;
       }
       requestData.originalCustomerReference=reference;
@@ -391,6 +409,12 @@ module.exports = async (req, res) => {
           throw badRequest('This lottery is closed or being removed. No new purchases are accepted.');
         }
         if (existing.exists) throw new Error('DUPLICATE_REFERENCE');
+        if (lab && !await require('../../lib/yoas/checkout-policy.cjs').matchesReservation({
+          db, tx, lottery:currentLottery.data(), activation:activationSnap.data(),
+          order:requestData, session:proof?.session, digest:labDigest
+        })) throw Object.assign(Error('Isolated checkout no longer matches its reservation.'), {statusCode:412});
+        if (submission) await submission.commit({tx,lottery:currentLottery.data(),
+          activation:activationSnap.data(),requestId,order:requestData});
         if (uploadClaimRef) tx.create(uploadClaimRef, {
           requestId, lotteryId, createdAt: FieldValue.serverTimestamp()
         });
@@ -416,11 +440,13 @@ module.exports = async (req, res) => {
         });
       });
     } catch (error) {
-      if (file) { try { await file.delete({ ignoreNotFound: true }); } catch (cleanupError) { console.error('proof cleanup failed', cleanupError); } }
+      if (!submission && file) { try { await file.delete({ ignoreNotFound: true }); } catch (cleanupError) { console.error('proof cleanup failed', cleanupError); } }
       throw error;
     }
+    if (submission) return {status:'submitted',quantity,amountMinor:total*100};
     return res.status(200).json({ ok: true, created: true, requestId, total, proofUploadToken, buyerLinkToken });
   } catch (error) {
+    if (submission) throw error;
     if (error?.message === 'DUPLICATE_REFERENCE' || error?.code === 6 || error?.code === 'already-exists') {
       return res.status(409).json({ ok: false, error: 'This payment reference or receipt has already been submitted.' });
     }

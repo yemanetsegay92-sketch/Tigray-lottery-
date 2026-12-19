@@ -21,7 +21,11 @@ async function start(){
     lock.listen('\\\\.\\pipe\\yoas-desk-'+hash(credential).slice(0,24),resolve);
   });
   const store=createStore(checkpoint(root,credential));
-  const sync=controller({store,call:channel(credential)});
+  // Explicit opt-in on a separately installed build. The server must also
+  // authorize this chat, time window, deployment and paired device.
+  const bridge=process.argv.includes('--submit-test-222')?
+    require('./app/submission.cjs').submission(credential):undefined;
+  const sync=controller({store,call:channel(credential),bridge});
   const server=makeServer(store,sync);
   const url=await server.start();
   sync.set(store.data.running);

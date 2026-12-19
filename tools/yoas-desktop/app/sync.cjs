@@ -1,6 +1,6 @@
 'use strict';
 const {setTimeout:delay}=require('node:timers/promises');
-const {accept,expire,invalidate,hash,now,TTL}=require('./inbox.cjs');
+const {accept,expire,invalidate,hash,now,TTL,roomForImage}=require('./inbox.cjs');
 const {normalize,LIMIT}=require('./image.cjs');
 const endpoint='https://www.tigraylottery.com/api/telegram/desktop-intake';
 
@@ -27,8 +27,8 @@ function channel(credential,transport=fetch) {
 
 // Process one version at a time. A restart after disk commit and before ACK
 // redelivers that version. The durable message ledger makes the retry harmless.
-async function pullOne({call,store,signal,decode=normalize}) {
-  const {item}=await call({op:'next'},signal);
+async function pullOne({call,store,signal,decode=normalize,keepOriginal=false,sweep=false}) {
+  const {item}=await call(sweep?{op:'next',sweep:true}:{op:'next'},signal);
   signal.throwIfAborted();
   if(item===null)return false;
   const {box,id,version,event:e}=item;
@@ -53,16 +53,26 @@ async function pullOne({call,store,signal,decode=normalize}) {
     const data=Buffer.concat(parts);
     if(data.length>LIMIT||hash(data)!==e.digest)throw Error('Incomplete media');
     try {image={unique:e.unique,bytes:await decode(data)};}
-    catch {issue='imageError';}
+    catch {
+      const document=data.subarray(0,5).toString()==='%PDF-' ||
+        (data.toString('ascii',0,4)==='RIFF' && data.toString('ascii',8,12)==='WEBP');
+      if(keepOriginal)image={unique:e.unique,bytes:data,document:true};
+      if(!keepOriginal||!document)issue='imageError';
+    }
+    if(keepOriginal&&image)image.original=data;
   }
   signal.throwIfAborted();
   if(db!==store.data)return true;
   if(e.date<=now()-TTL)throw Error('Stale delivery or clock skew');
+  // Keep the encrypted queue entry unacknowledged until the original fits.
+  if(image?.original && roomForImage(db,image)===null)
+    throw Object.assign(Error('Archive full'),{code:'archiveFull'});
   if(e.kind!=='message'||!db.seen[key]) {
     store.commit(()=>{
       expire(db);
       if(e.kind==='message') {
-        accept(db,e.scope,{message_id:e.mid,date:e.date,fields:e.fields},image,issue);
+        const source=keepOriginal&&e.batch?{batch:e.batch,source:id}:{};
+        accept(db,e.scope,{message_id:e.mid,date:e.date,fields:e.fields,...source},image,issue);
       } else {
         invalidate(db,e.scope,[e.mid],e.kind);
         db.seen[key]={at:e.date};
@@ -75,15 +85,23 @@ async function pullOne({call,store,signal,decode=normalize}) {
   return true;
 }
 
-function controller({call,store,decode,interval=10000}) {
+function controller({call,store,decode,interval=10000,bridge}) {
   let worker=null;
-  const state={running:false,lastSync:null};
+  const state={running:false,lastSync:null,pilot:bridge?.pilot===true};
+  let sweepAt=0;
   const status=value=>store.connection(value);
   async function run(signal) {
     let retry=1000;
     while(!signal.aborted) {
       try {
-        const more=await pullOne({call,store,signal,decode});
+        const sweep=state.pilot&&now()>=sweepAt;
+        if(sweep)sweepAt=now()+900;
+        const more=await pullOne({call,store,signal,decode,keepOriginal:Boolean(bridge),sweep});
+        // Wait until the backlog has drained before acting on a match.
+        if(!more&&bridge&&!signal.aborted)await bridge.drain(store,signal,async()=>{
+          const result=await call({op:'next'},signal);
+          return result.item!==null;
+        });
         if(signal.aborted)return;
         state.lastSync=now();
         store.revision++;
@@ -93,7 +111,7 @@ function controller({call,store,decode,interval=10000}) {
       }catch(error) {
         if(signal.aborted)return;
         if(store.failed) {state.running=false;worker=null;status('storage');return;}
-        status([401,403].includes(error.status)?'deviceAuth':error.status===404?'disabled':'retry');
+        status(error.code==='archiveFull'?'archiveFull':[401,403].includes(error.status)?'deviceAuth':error.status===404?'disabled':'retry');
         await delay(retry,null,{signal}).catch(()=>{});
         retry=Math.min(60000,retry*2);
       }

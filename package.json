@@ -12,6 +12,7 @@
   },
   "scripts": {
     "test": "node tools/run-unit-tests.cjs",
+    "test:yoas": "node node_modules/firebase-tools/lib/bin/firebase.js --config firebase.emulator.json --project demo-yoas-intake emulators:exec --only firestore \"node --test tools/test-yoas-emulator.cjs\" && node node_modules/firebase-tools/lib/bin/firebase.js --config firebase.yoas-emulator.json --project demo-yoas-storage emulators:exec --only firestore,storage \"node --test tools/test-yoas-storage-emulator.cjs\"",
     "test:emulator": "firebase --config firebase.emulator.json --project demo-tigray-upgrade emulators:exec --only firestore \"node --test tools/test-cbe-firestore-emulator.cjs tools/test-cbe-firestore-rules.cjs tools/test-payment-upgrade-emulator.cjs tools/test-wallet-emulator.cjs tools/test-wallet-api-emulator.cjs\"",
     "test:local:start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/local/start-local.ps1",
     "test:local:smoke": "node tools/local/smoke.cjs",
