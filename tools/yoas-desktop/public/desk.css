@@ -142,3 +142,10 @@ textarea{resize:vertical}
 .mode.warning{background:#fff0dd;color:#935004}
 #toggle{min-width:130px}
 .controls{flex-wrap:wrap}
+.labpanel{margin-top:18px;padding:16px 18px;border-radius:12px;background:#f2f5fb;border:1px solid #dfe6f3;display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.labpanel span,.labpanel strong{display:block}
+.labpanel span{color:#465d7d;font-size:13px}
+.lablabel strong{margin-top:5px;font-weight:600}
+.labtotal{text-align:right}
+.labtotal strong{font-size:20px;font-weight:650;letter-spacing:-.4px}
+@media(max-width:540px){.labtotal{text-align:left}}

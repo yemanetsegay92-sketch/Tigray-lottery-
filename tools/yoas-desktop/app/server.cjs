@@ -61,7 +61,7 @@ function makeServer(store,sync) {
       if (req.url.startsWith('/image/')) {
         for(const row of store.data.rows) {
           const part=row.parts.find(p=>p.image?.id===req.url.slice(7));
-          if (part) return end(200,Buffer.from(part.image.data,'base64'),'image/png');
+          if (part?.image.data) return end(200,Buffer.from(part.image.data,'base64'),'image/png');
         }
       }
       return end(404);

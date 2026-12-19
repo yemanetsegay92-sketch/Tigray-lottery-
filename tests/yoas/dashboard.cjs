@@ -78,4 +78,56 @@ async function record(url,deliver){
     await video.saveAs(join(dir,'yoas-rehearsal.webm'));
   }finally{await browser.close();}
 }
-module.exports={verify,record};
+async function verifyBridge(url){
+  const origin=new URL(url).origin;
+  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local test required');
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:1360,height:1040}});
+    await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+    await page.goto(url);
+    await expect(page.locator('#rows .row')).toHaveCount(2);
+    await page.locator('#rows .row').filter({hasText:'Fiction Sample'}).click();
+    await expect(page.locator('#toggle')).toHaveText('Stop sync');
+    await expect(page.locator('#lastSync')).toContainText('Last sync');
+    await expect(page.locator('#detail')).toContainText('30.00 ETB');
+    await expect(page.locator('#detail')).toContainText('3 tickets requested');
+    await expect(page.locator('#detail')).toContainText('Submitted for verification');
+    await expect(page.locator('.picture img')).toHaveJSProperty('naturalWidth',1150);
+    await page.screenshot({path:join(__dirname,'..','..','test-results','bridge-review.png'),fullPage:true});
+    await page.locator('#rows .row').filter({hasText:'ሓጎስ ፈተና'}).click();
+    await expect(page.locator('#detail')).toContainText('20.00 ETB');
+    await expect(page.locator('#detail')).toContainText('Original receipt retained privately');
+    await page.locator('#language').click();
+    await expect(page.locator('#detail')).toContainText('2 ዝተሓተቱ ትኬታት');
+  }finally{await browser.close();}
+}
+async function verifyPilot(url){
+  const origin=new URL(url).origin;
+  if(!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin))throw Error('Local test required');
+  const browser=await chromium.launch({headless:true});
+  try{
+    const page=await browser.newPage({viewport:{width:1360,height:1060}});
+    const errors=[];
+    page.on('pageerror',err=>errors.push(err.message));
+    await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+    await page.goto(url);
+    await expect(page.locator('#mode')).toHaveText('Connected');
+    await expect(page.locator('#privacy')).toContainText('Automatic submission requested');
+    await expect(page.locator('#detail')).toContainText('Restricted checkout · test 222');
+    await expect(page.locator('#detail')).toContainText('Submitted for verification');
+    await expect(page.locator('#detail')).toContainText('30.00 ETB');
+    await expect(page.locator('#detail')).toContainText('3 tickets requested');
+    await expect(page.locator('#detail')).toContainText('••• ••• 0002');
+    await expect(page.locator('.picture img')).toHaveJSProperty('naturalWidth',1150);
+    await page.locator('.brand span').evaluate(x=>{x.textContent+='   /   LOCAL EMULATOR · Fictional data';});
+    await page.screenshot({path:join(__dirname,'..','..','test-results','yoas-secure.png'),fullPage:true});
+    await page.locator('#language').click();
+    await expect(page.locator('#detail')).toContainText('3 ዝተሓተቱ ትኬታት');
+    await expect(page.locator('#detail')).toContainText('ውሱን ሕቶ · test 222');
+    await page.setViewportSize({width:390,height:844});
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    expect(errors).toEqual([]);
+  }finally{await browser.close();}
+}
+module.exports={verify,record,verifyBridge,verifyPilot};

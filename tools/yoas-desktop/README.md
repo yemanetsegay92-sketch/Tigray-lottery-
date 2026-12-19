@@ -2,6 +2,8 @@
 
 Use only the approved test chat and fictional information. The pilot is disabled by default. The desktop needs Windows, Windows PowerShell 5.1, Node.js 24 and a provisioned endpoint. It has no npm dependencies. The previous clipboard application can keep running independently.
 
+The installed shortcuts remain intake-only. The separate test 222 submission option requires explicit purchase activation approval, a matching server grant and a separately opted-in worker. See the [Milestone 4 review guide](../../docs/yoas-submission-bridge.md). Stop pauses new desktop work. An already dispatched checkout may finish.
+
 ## Connect this PC after pilot approval
 
 1. Extract the whole folder to a private location on the receiving PC. Use the intended Windows user. Keep the PC clock synchronized.

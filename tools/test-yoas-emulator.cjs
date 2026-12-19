@@ -125,7 +125,8 @@ test('Firestore client rules prevent direct reads and writes to both collections
   const event=mailbox(202).doc(sha('protected')).path;
   for(const context of [local.unauthenticatedContext(),local.authenticatedContext('fictional')]){
     const client=context.firestore();
-    for(const path of [event,event+'/yoasDesktopChunks/0']){
+    for(const path of [event,event+'/yoasDesktopChunks/0','yoasPurchaseGates/fake',
+      'yoasPendingProofs/fake','yoasPurchaseLedger/fake/yoasDesktopEvents/fake']){
       await assertFails(getDoc(doc(client,path)));
       await assertFails(setDoc(doc(client,path),{sort:'fake'}));
     }
@@ -295,4 +296,10 @@ test('permanent path works after the December demo deadline',async t=>{
   await pullOne({signal,store,call});
   assert.equal(store.data.rows[0].parts[0].names[0],'Later Example');
   assert.equal(await next(),null);
+});
+
+test('isolated test 222 submission bridge',async t=>{
+  process.env.YOAS_BRIDGE_LAB='true';
+  t.after(()=>{delete process.env.YOAS_BRIDGE_LAB;});
+  await require('../tests/yoas/bridge-cases.cjs').run(t,{db,http,call,incoming,fixtureMedia,until,send,next});
 });
