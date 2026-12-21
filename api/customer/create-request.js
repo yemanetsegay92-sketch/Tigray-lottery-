@@ -238,6 +238,9 @@ async function createRequest(req, res, submission = null) {
     const body = submission ? submission.body : readBody(req);
     res.setHeader('Cache-Control','no-store');
     assertReasonableBody(req, body);
+    if (String(body.lotteryId || '').trim().split('/').filter(Boolean).join('/') === 'dan-mart-round-4') {
+      return res.status(403).json({ok:false,error:'Staff submissions only.'});
+    }
     if (!submission && body.action === 'yoas-submit-test-222') {
       return require('../../lib/yoas/submit.cjs').submit(req,res,body,adminDb,
         context=>createRequest(req,res,context));

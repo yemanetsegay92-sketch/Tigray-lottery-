@@ -27,6 +27,8 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/dan-mart-round-4": false,
+      "codex/dan-mart-rc2": false,
       "codex/yoas-secure-test-222": false,
       "codex/yoas-pilot-routing": false,
       "codex/yoas-unattended-intake": false,

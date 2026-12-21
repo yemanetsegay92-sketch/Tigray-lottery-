@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Dan Mart Round 4 · Staff inbox</title>
+<link rel="stylesheet" href="/admin/admin.css">
+<style>body{padding:2vw;max-width:1400px;margin:auto;font:16px/1.5 system-ui;color:#173244;background:#f4f7f9}main,section,form{margin:14px auto;padding:16px;background:white;border-radius:10px}input,select,button{padding:9px;margin:5px;font:inherit;width:auto}button{cursor:pointer}td,th{padding:9px;text-align:left;border-bottom:1px solid #dae1e4}table{width:100%}section{overflow:auto}#notice{font-weight:bold;color:#8f4200}[hidden]{display:none!important}img{max-width:95%;max-height:70vh}</style>
+<script type="module" src="/admin/js/dan-mart.js"></script></head>
+<body><h1>Dan Mart Round 4</h1><p>Staff inbox &nbsp;·&nbsp; 2,500 ETB per ticket &nbsp;·&nbsp; 000001–100000</p>
+<p id="notice" role="status">Sign in with your assigned staff account.</p>
+<form id="login"><input id="email" type="email" autocomplete="username" placeholder="Staff email" required>
+<input id="password" type="password" autocomplete="current-password" placeholder="Password" required>
+<button>Sign in</button></form>
+<form id="factor" hidden><input id="otp" inputmode="numeric" placeholder="Authenticator code" autocomplete="one-time-code" pattern="[0-9]{6}" required><button>Verify</button></form>
+<button id="logout" hidden>Sign out</button>
+<main id="work" hidden>
+<h2 id="mode"></h2><p id="totals"></p>
+<div id="sources"></div>
+<p>Unread indicators and offline periods identify possible gaps. Reconcile them with the original conversation before closing a gap.</p>
+<h3>Unread and missed conversations</h3>
+<div id="gaps" aria-live="polite"></div>
+<button id="olderGaps" hidden>Next 100 alerts</button>
+<form id="gap"><select id="source"><option>telegram</option><option>whatsapp</option><option>imo</option><option>collector</option></select>
+<select id="problem"><option>unsubmitted</option><option>media</option><option>identity</option><option>disconnect</option><option>unread</option></select>
+<button>Report a missed request</button></form>
+<details><summary>New employee submission</summary>
+<form id="submit"><p id="target">New submission</p><input id="person" placeholder="Customer name" maxlength="85" required>
+<input id="phone" type="tel" placeholder="Ethiopian mobile" required>
+<input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" required>
+<button id="submitButton" disabled>Submit for verification</button><button type="reset">Clear</button></form></details>
+<section><select id="filter"><option value="attention">Needs attention</option><option>all</option><option>incomplete</option><option>unsubmitted</option><option>checking</option><option>checked</option><option>review</option><option>approved</option><option>rejected</option></select>
+<button id="refresh">Refresh latest</button><span id="stamp"></span>
+<table><thead><tr><th>Updated</th><th>Channel / thread</th><th>Customer</th><th>Evidence</th><th>State</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
+<button id="more" hidden>Older requests</button></section></main>
+<dialog id="proof"><button id="close">Close</button><div id="viewer"></div></dialog>
+</body></html>
