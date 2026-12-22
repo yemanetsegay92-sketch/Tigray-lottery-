@@ -12,13 +12,13 @@ async function until(fn,why){
  throw Error(why);
 }
 async function exercise(extension,reference,account){
- assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.4');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.5');
  const route='/web/conversations/DM4-SYNTHETIC',url='https://messages.google.com'+route;
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'dm4-browser-'));
- const ctx=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
+ const launch=()=>chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
    args:['--disable-extensions-except='+extension,'--load-extension='+extension,'--disable-background-networking',
      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--no-proxy-server','--no-first-run']});
- let srv;
+ let ctx=await launch(),srv;
  try{
   await ctx.route(/^https?:/,r=>r.request().url().startsWith('http://127.0.0.1:49749/')?r.continue():r.abort());
   const w=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:10000});
@@ -58,15 +58,33 @@ async function exercise(extension,reference,account){
   await add(sms(reference));await add(sms('FT2222222222').replace('8013','9999'));
   await add(sms('https://mbreciept.cbe.com.et/v2-DemoOnlyMixEdTest001'));
   await until(()=>events.some(e=>e.problem==='v2_pending'),'V2 failure did not reach pending review');
+  await add(sms('').replace('9999','12499'));
+  await until(()=>events.some(e=>e.internalReference&&e.sourceKind==='sms'),'No-link credit missing');
+  const pending=events.filter(e=>e.internalReference);
+  assert.equal(new Set(pending.map(e=>e.internalReference)).size,2);
+  assert(pending.some(e=>e.pendingReason==='v2_pending'));
+  assert(pending.every(e=>!e.reference&&e.smsHash.length===64));
+  assert(await w.evaluate(async()=>Book.records(await chrome.storage.local.get(null)).filter(r=>!r.ft).every(r=>r.originalSms.includes('Balance')&&!Book.safeRecord(r).originalSms)));
   const entries=await records();
   assert.equal(entries.filter(r=>r[0]===reference).length,1);
   assert.ok(entries.some(r=>r[1]==='retry'||r[1]==='review'));
-  assert.equal(events.filter(e=>e.op==='credit').length,2);
+  assert.equal(events.filter(e=>e.op==='credit'&&!e.internalReference).length,2);
   assert.ok(events.every(e=>!JSON.stringify(e).includes('Balance')&&!JSON.stringify(e).includes('https:')));
-  assert.ok(events.filter(e=>e.op==='credit').every(e=>e.reference===reference));
+  assert.ok(events.filter(e=>e.op==='credit').every(e=>e.reference===reference||e.internalReference));
   await page.click('#dmStop');
   await until(async()=>w.evaluate(async()=>!(await chrome.storage.session.get('dmSession')).dmSession),'Disconnect failed');
   assert.ok(await w.evaluate(async()=>(await chrome.storage.local.get('armed')).armed));
+  const original=await w.evaluate(async()=>Book.records(await chrome.storage.local.get(null)).filter(r=>!r.ft).map(r=>[r.id,r.originalSms]).sort());
+  await ctx.close();ctx=await launch();
+  await ctx.route(/^https?:/,r=>r.abort());
+  const again=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker',{timeout:10000});
+  const restored=await again.evaluate(async()=>Book.records(await chrome.storage.local.get(null)).filter(r=>!r.ft).map(r=>[r.id,r.originalSms]).sort());
+  assert.deepEqual(restored,original);
+  const ledger=await ctx.newPage();await ledger.goto(base+'/dashboard.html');
+  await ledger.fill('#ref',original[0][0].toUpperCase());await ledger.waitForSelector('#rows details',{timeout:6000});
+  assert.equal(await ledger.locator('#rows tr').count(),1);
+  assert.equal(await ledger.locator('#rows details p').textContent(),original[0][1]);
+  console.log('PASS restarted collector retained original SMS, searchable permanent ID and exact one-row lookup');
   return events;
  }finally{
   await ctx.close();if(srv?.listening)srv.close();

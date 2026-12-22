@@ -27,6 +27,10 @@ Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The ge
 - Do not infer a match from the same amount and date. Verify the receiving account, payer and receiving references independently. A V2 retrieval failure or conflicting evidence stays under review. Review ONSITE.html for the administrator-only bank matching process. No override bypasses receiver, duplicate or launch checks. Never run a second payment to resolve a discrepancy.
 - Check the channel and conversation identifier before sending a prepared ticket reply. Staff confirm sending in the messaging app. No automatic customer messages are enabled.
 
+### Credits without an FT
+
+Use the full Internal YOAS ID shown in the PC1 ledger. Original SMS text stays on PC1. Never remove the extension, clear the profile or duplicate the collector. The administrator must confirm the incoming credit independently and use a unique bank statement trace before approving without an FT. Retain the same order if a bank FT arrives later. See ONSITE.html section 6. Unresolved links stay pending.
+
 ### Operation and recovery
 
 The online register uses Vercel and Firestore. It has no dependency on an owner's PC, PC5, ChatGPT or Codex. The client must keep the signed-in source devices and authorized relays online for continuous capture. Telegram uses the dedicated business connection, encrypted queue and client relay. WhatsApp and imo depend on approved open browser sessions. Unread alerts cannot guarantee capture of every unopened conversation. Keep the single collector on the verified CBE receiving device. Do not install a duplicate. A disconnected reader is not evidence of an empty inbox.

@@ -54,20 +54,23 @@
         await send({...dmSession,op:'gap',online,event:{op:'gap',message:await hash(data.gap),problem:'gap'}});
       }
       for(const [id,r] of Book.entries(data)){
-        if(r.initial||r.duplicateOf||!(Date.parse(r.observed)>=dmSession.since))continue;
+        if(r.initial||r.duplicateOf&&!r.internal||!(Date.parse(r.observed)>=dmSession.since))continue;
         const event=await hash('collector|'+id);
         const v2=r.job?.url&&CBE.link(r.job.url,data.account)?.format==='v2';
         const failure=v2&&['retry','review'].includes(r.state);
-        if(!r.ft&&!r.conflict&&r.state!=='review'&&!failure)continue;
-        const record=r.ft?{op:'credit',event,reference:r.ft,tail:data.account,cents:r.cents,currency:'ETB',
+        const internal=r.internal||!r.ft;
+        const adverse=/conflict|mismatch|different|transaction status|currency|revers|reject|declin/i.test(r.reason||'');
+        const record={op:'credit',event,reference:r.ft||'',tail:data.account,cents:r.cents,currency:'ETB',
+          ...(internal?{internalReference:r.id.toUpperCase(),smsHash:r.originalSms?await hash(r.originalSms):'',
+             sourceKind:r.sourceKind||(v2?'v2':r.job?'receipt':'sms'),pendingReason:failure?'v2_pending':!r.ft?'no_ft':''}:{}),
           state:r.dm?.complete?'completed':r.state==='receipt'?'receipt':'pending',
           receiver:r.dm?.receiver||'',holder:r.dm?.holder||'',paidMs:r.dm?.paidMs||null,
-          bankReceipt:r.dm?.complete===true,conflict:!!r.conflict||r.state==='review'||!!r.dm?.conflict||!!failure}:
-          {op:'gap',problem:failure?'v2_pending':'unsubmitted',message:event};
+          bankReceipt:r.dm?.complete===true,conflict:adverse||!!r.conflict||!!r.dm?.conflict||!!r.duplicateOf||(!internal&&r.state==='review')};
         const mark='dm_'+event,stamp=await hash(JSON.stringify(record));
         if(data[mark]===stamp)continue;
         if((await chrome.storage.session.get('dmSession')).dmSession?.token!==dmSession.token)return;
         await send({...dmSession,online,op:record.op,event:record});
+        if(failure)await send({...dmSession,online,op:'gap',event:{op:'gap',problem:'v2_pending',message:event}});
         await chrome.storage.local.set({[mark]:stamp});
       }
     }catch{

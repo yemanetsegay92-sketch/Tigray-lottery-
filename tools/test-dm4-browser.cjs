@@ -17,7 +17,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
      if(req.method()==='GET')return route.fulfill({json:{tenantId:'private',ok:true}});
      const payload=req.postDataJSON().payload;
      if(review&&payload.op==='list')return route.fulfill({json:{ok:true,role:'administrator',scope:'admin',enabled:true,totals:{review:1},rows:[{id:'sample',names:['Demo Guest'],phones:['0700000000'],channel:'telegram',route:'sample',at:1,flags:[],missing:[],state:'review',hasProof:true,reference:'FT12345678'}],sources:[],gaps:[]}});
-     if(payload.op==='match-bank')return route.fulfill({json:{ok:true,cents:250000,version:'checked',state:'pending',tail:'8013'}});
+     if(payload.op==='match-bank')return route.fulfill({json:{ok:true,cents:250000,version:'checked',needsTrace:payload.receiverReference.startsWith('YOAS-'),internalReference:payload.receiverReference,state:'pending',tail:'8013'}});
      if(payload.op==='approve-bank'){approved=payload;return route.fulfill({json:{ok:true,ticket:'001234'}})}
      return route.fulfill({json:{ok:true,role:scope==='admin'?'administrator':'employee',scope,enabled:false,totals:{review:0},rows:[],sources:[],gaps:[],total:0}});
    }
@@ -41,6 +41,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.waitForSelector('#bank',{state:'hidden'});assert.equal(approved.version,'checked');
   assert.equal(approved.paidMs,Date.parse('2026-12-22T11:20:00Z'));assert.equal(approved.senderReference,'FT12345678');
   assert.equal(approved.receiverReference,'FT12345679');assert(approved.confirmed);
+  await page.getByText('Verify incoming payment').click();
+  const internal='YOAS-00000000-0000-4000-8000-000000000001';
+  await field('receiverReference').fill(internal);await page.click('#matchCredit');await page.waitForSelector('#internalChecks');
+  await field('amount').fill('2500');await field('holder').fill('DAN MART');await field('account').fill('0000000008013');
+  await field('paid').fill('2026-12-22T14:20');await field('note').fill('Reviewed fictional payment notification');
+  await field('confirmed').check();await page.click('#bankApprove');assert.equal(approved.receiverReference,'FT12345679');
+  await field('statementTrace').fill('Trace102345');await field('originalChecked').check();
+  page.once('dialog',d=>d.accept());await page.click('#bankApprove');await page.waitForSelector('#bank',{state:'hidden'});
+  assert.equal(approved.receiverReference,internal);assert(approved.originalChecked);
   await page.fill('#find','Sample');await page.click('#lookup button');await page.click('#logout');
   await page.waitForSelector('#login');assert.equal(await page.isVisible('#work'),false);assert.deepEqual(errors,[]);
   console.log('PASS',scope);await page.close();

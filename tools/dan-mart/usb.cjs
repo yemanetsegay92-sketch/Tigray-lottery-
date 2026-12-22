@@ -16,8 +16,11 @@ for(const dir of [old,latest]){
    assert(/^[\w./-]+$/.test(n)&&!n.includes('..'));
    if(dir===old&&['collector/parser.js','collector/offscreen.js'].includes(n))continue;
    const b=read(path.join(dir,n));assert.equal(hash(b),sum,n);
-   if(n==='collector/manifest.json'){const m=JSON.parse(b);m.version='0.3.4';stage(n,JSON.stringify(m,null,2));continue}
-   if(n==='collector/popup.html'){stage(n,b.toString().replaceAll('0.3.2','0.3.4'));continue}
+   if(n==='collector/manifest.json'){const m=JSON.parse(b);m.version='0.3.5';stage(n,JSON.stringify(m,null,2));continue}
+   if(n==='collector/popup.html'){stage(n,b.toString().replace(/0\.3\.[1-4]/g,'0.3.5'));continue}
+   if(['collector/store.js','collector/monitor.js','collector/dashboard.js','collector/collector.js'].includes(n)){
+     stage(n,read(path.join(here,n==='collector/collector.js'?'collector.js':n)));continue;
+   }
    stage(n,b);
  }
 }
