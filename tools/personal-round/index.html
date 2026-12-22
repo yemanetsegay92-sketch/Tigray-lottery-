@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YOAS · Round 4 local test</title><link rel="stylesheet" href="/desk.css"></head>
+<body><header><div><b class="brand">YOAS</b> <span>Operations</span></div><span id="online">Connecting</span></header>
+<main>
+<div class="row"><div><small>PRIVATE WINDOWS WORKSPACE</small><h1>YOAS-Test-Round-4</h1></div><div class="tabs"><button id="practice">Practice</button><button id="personal">My test</button></div></div>
+<p id="intro">Run Start.cmd to open this private dashboard.</p>
+<div id="alert" role="status"></div>
+<section hidden id="setup"><h2>Private CBE setup</h2>
+<p>Use your authorized personal receiver only. It must match the account already locked in your collector. This saves an encrypted local record once. It cannot change Chrome’s account or import old credits.</p>
+<form id="receiver" autocomplete="off"><label>Account number<input type="password" name="number" required pattern="[0-9]{13}" autocomplete="new-password"></label>
+<label>Enter it again<input type="password" name="again" required pattern="[0-9]{13}" autocomplete="new-password"></label>
+<label>Exact bank holder name<input name="holder" required maxlength="90"></label>
+<label><input type="checkbox" name="confirm" required> I checked both against my authorized account</label>
+<button>Save privately</button></form></section>
+<div id="controls" class="grid"></div>
+<details open id="help"><summary>Pair & recover</summary>
+<p>Use the approved Chrome profile. Load the personal reader once from <code id="location"></code>. Open the approved direct chat, click Start here, then enter the five-minute code in the reader popup. Verify the account and chat first. Use Telegram Web K with a numeric direct chat. Only new visible messages are eligible.</p>
+<p>In My test, reload the existing CBE collector once after the update. Leave Watch and its account alone. In its popup choose Personal Round 4, then pair with the CBE code. Stop here disconnects only test delivery. In the collector, Disconnect test also clears the link’s recovery date.</p>
+<p>After internet loss, leave the worker and tabs running. Reconcile unread rows and review late messages. After a restart run Start, select the workspace, then re-pair. Never delete records to retry. A red warning or a missing heartbeat means check the original source. No paid Check.et calls or outbound messages.</p></details>
+<div id="samples" hidden><section><div class="row"><h2>Fictional receipt cards</h2><button id="run">Run four sample orders</button></div>
+<p>The sample run consumes these four practice references once. To test by phone, use the unused cards first. Send each card with fictional details in its approved chat. Reusing a reference tests duplicate protection.</p>
+<div id="cards"></div></section></div>
+<div class="row"><h2>Inbox & tickets</h2><strong id="totals"></strong></div>
+<section id="inbox"><div id="rows"></div></section>
+<details id="manual"><summary>Employee submission</summary>
+<p id="target">New manual request</p>
+<form id="entry"><label>Name<input name="name" maxlength="85"></label><label>Phone<input name="phone" maxlength="26"></label>
+<label>Receipt up to 420 KiB<input name="image" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<button id="submit">Submit for testing</button><button type="button" class="light" id="cancel">Clear</button></form></details>
+<details open><summary>Unread & missed messages · bank review</summary><div id="gaps"></div></details>
+<footer><span>10 ETB · 000001–100000 · Test tickets only · Public intake disabled</span><button class="light" id="quit">Shut down worker</button></footer>
+</main><script src="/desk.js"></script></body></html>

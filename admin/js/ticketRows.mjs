@@ -30,12 +30,13 @@ export function expandApprovedTicketRows(purchases) {
     numbers.forEach((number, index) => {
       rows.push({
         requestId: String(purchase.id || ''),
-        date,
+        date: purchase.source==='historical' && purchase.saleDate ? purchase.saleDate : date,
         name: String(purchase.name || ''),
         phone: String(purchase.phone || ''),
         reference: String(purchase.reference || ''),
         // IDs remain strings to preserve leading zeroes in table/export.
-        ticketNumber: String(number).padStart(6, '0'),
+        ticketNumber: purchase.source==='historical' && typeof purchase.ticketLabels?.[index]==='string'
+          ? purchase.ticketLabels[index] : String(number).padStart(6, '0'),
         price,
         purchaseQuantity: Number.isInteger(qty) && qty > 0 ? qty : numbers.length,
         firstInPurchase: index === 0

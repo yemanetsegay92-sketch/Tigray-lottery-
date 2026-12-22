@@ -413,7 +413,7 @@ async function loadLotteriesBasics(){
 async function renderLotteries(){
   await loadLotteriesBasics();
   if ($('deleteAllLotteries')) $('deleteAllLotteries').disabled = !lots.length || cleanupBusy || bulkCleanupBusy;
-  $('lotteries').innerHTML=lots.map(x=>{const mode=x.approvalMode==='automatic'?'Automatic CBE':'Manual';return `<div class="row"><b>${esc(x.name)}</b> <span class="badge ${esc(x.status)}">${esc(x.status)}</span><br><span class="muted">ID: ${esc(x.id)} · ${Number(x.price||0)} Birr · ${esc(x.min)}–${esc(x.max)} · Next: ${esc(x.nextTicketNumber??x.min)} · Approval: <b>${mode}</b></span><div class="actions"><button data-edit="${esc(x.id)}">Edit</button><button class="secondary" data-summary="${esc(x.id)}">Open Summary</button><button class="danger" data-delete="${esc(x.id)}">${x.cleanupInProgress?"Continue Cleanup":"Delete & Clear"}</button></div>${x.approvalMode==='automatic'?`<div class="muted" data-auto-status="${esc(x.id)}">Checking CBE auto approval…</div>`:''}<div class="muted" data-cleanup-message="${esc(x.id)}">${esc(cleanupNotices.get(x.id) || (x.cleanupInProgress?'Cleanup already started: this lottery is closed. Click Continue Cleanup to resume.':'Click Delete & Clear to preview linked data; then type DELETE followed by the exact lottery ID to confirm.'))}</div></div>`}).join('')||'<p class="muted">No lotteries.</p>';
+  $('lotteries').innerHTML=lots.map(x=>{const mode=x.approvalMode==='automatic'?'Automatic CBE':'Manual';return `<div class="row"><b>${esc(x.name)}</b> <span class="badge ${esc(x.status)}">${esc(x.status)}</span><br><span class="muted">ID: ${esc(x.id)} · ${Number(x.price||0)} Birr · ${x.id==='dan-mart-round-4'?'Random unique tickets · expandable':`${esc(x.min)}–${esc(x.max)} · Next: ${esc(x.nextTicketNumber??x.min)}`} · Approval: <b>${mode}</b></span><div class="actions"><button data-edit="${esc(x.id)}">Edit</button><button class="secondary" data-summary="${esc(x.id)}">Open Summary</button><button class="danger" data-delete="${esc(x.id)}">${x.cleanupInProgress?"Continue Cleanup":"Delete & Clear"}</button></div>${x.approvalMode==='automatic'?`<div class="muted" data-auto-status="${esc(x.id)}">Checking CBE auto approval…</div>`:''}<div class="muted" data-cleanup-message="${esc(x.id)}">${esc(cleanupNotices.get(x.id) || (x.cleanupInProgress?'Cleanup already started: this lottery is closed. Click Continue Cleanup to resume.':'Click Delete & Clear to preview linked data; then type DELETE followed by the exact lottery ID to confirm.'))}</div></div>`}).join('')||'<p class="muted">No lotteries.</p>';
   document.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>editLottery(b.dataset.edit)));
   document.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',()=>removeLottery(b.dataset.delete)));
   document.querySelectorAll('[data-summary]').forEach(b=>b.addEventListener('click',()=>openLotterySummary(b.dataset.summary)));
@@ -437,7 +437,7 @@ async function renderSummaryOverview(){
       const pendingHasMore=pendingSnap.docs.length>50;
       const sold=Number(soldSnap.data().count||0);
       allSold+=sold;
-      rows.push('<div class="row"><b>'+esc(lot.name)+'</b><br><span class="muted">Sold tickets: <b>'+sold.toLocaleString('en-US')+'</b> · Approved purchases shown: '+approvedShown+(approvedHasMore?'+':'')+' · Pending shown: '+pendingShown+(pendingHasMore?'+':'')+'<br>Next ticket: '+esc(lot.nextTicketNumber??lot.min)+'</span></div>');
+      rows.push('<div class="row"><b>'+esc(lot.name)+'</b><br><span class="muted">Sold tickets: <b>'+sold.toLocaleString('en-US')+'</b> · Approved purchases shown: '+approvedShown+(approvedHasMore?'+':'')+' · Pending shown: '+pendingShown+(pendingHasMore?'+':'')+(lot.id==='dan-mart-round-4'?'<br>Random unique tickets · expandable':'<br>Next ticket: '+esc(lot.nextTicketNumber??lot.min))+'</span></div>');
     }
     $('statTickets').textContent=allSold.toLocaleString('en-US');
     $('statRevenue').textContent='—'; // No reliable revenue aggregation yet.
@@ -809,6 +809,14 @@ function positionBall(el,initial=false){
   const left=12+Math.random()*72,top=18+Math.random()*65;el.style.left=`${left}%`;el.style.top=`${top}%`;if(initial)el.style.transition='none';setTimeout(()=>el.style.transition='',20);}
 function shuffleBalls(){document.querySelectorAll('.draw-ball').forEach(el=>positionBall(el));}
 function updateDrawUI(lottery){
+  // The digit picker assumes a fixed maximum. Use the full register for Round 4.
+  if(lottery.id==='dan-mart-round-4'){
+    $('drawTarget').textContent='Registered tickets only';
+    $('drawDigitBtn').disabled=true;$('saveDrawBtn').disabled=true;$('resetDrawBtn').disabled=true;
+    $('drawResult').textContent='';
+    $('drawMessage').textContent='Use the Round 4 staff dashboard to export eligible ticket numbers under Previously Sold Tickets. Live draw is disabled.';
+    return;
+  }
   const maxLen=String(Math.max(Math.abs(Number(lottery.max||0)),Math.abs(Number(lottery.min||0)))).replace(/^-/,'').length||1;
   $('drawTarget').textContent=`${drawDigits.length}/${maxLen} digits`;
   $('drawResult').textContent=drawDigits.join('');
@@ -818,7 +826,7 @@ function updateDrawUI(lottery){
   if(lottery.status==='drawn')$('drawMessage').innerHTML='<div class="success">This lottery already has a saved draw result.</div>';
 }
 async function drawDigit(){
-  const lottery=lots.find(l=>l.id===$('drawLotterySelect').value)||lots[0];if(!lottery||drawBusy||lottery.status==='drawn')return;
+  const lottery=lots.find(l=>l.id===$('drawLotterySelect').value)||lots[0];if(!lottery||lottery.id==='dan-mart-round-4'||drawBusy||lottery.status==='drawn')return;
   const maxLen=String(Math.max(Math.abs(Number(lottery.max||0)),Math.abs(Number(lottery.min||0)))).replace(/^-/,'').length||1;
   if(drawDigits.length>=maxLen)return;
   drawBusy=true;updateDrawUI(lottery);shuffleBalls();
@@ -832,7 +840,7 @@ async function drawDigit(){
 }
 function resetDraw(){drawDigits=[];$('drawMessage').innerHTML='';$('drawResult').textContent='';const l=lots.find(x=>x.id===$('drawLotterySelect').value)||lots[0];renderBalls();if(l)updateDrawUI(l)}
 async function saveDraw(){
-  const lottery=lots.find(l=>l.id===$('drawLotterySelect').value)||lots[0];if(!lottery||drawDigits.length===0)return;
+  const lottery=lots.find(l=>l.id===$('drawLotterySelect').value)||lots[0];if(!lottery||lottery.id==='dan-mart-round-4'||drawDigits.length===0)return;
   const result=drawDigits.join('');if(!confirm(`Save ${result} as the draw result for ${lottery.name}?`))return;
   try{
     await updateDoc(doc(db,'lotteries',lottery.id),{status:'drawn',drawnNumber:result,drawDigits,drawnAt:serverTimestamp(),drawnBy:auth.currentUser.uid});

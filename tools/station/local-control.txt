@@ -1,0 +1,36 @@
+    if(op==='history-login'){
+      assert(engine.ready()&&access.unlock(token,m.code));return {signed:true};
+    }
+    if(op==='history-lock'){access.lock(token);return {signed:false};}
+    if(op==='history-report'||op==='history-import'||op==='bank-review'){
+      const actor=access.actor(token);
+      assert(actor&&engine.ready()&&!engine.busy());
+      if(op==='bank-review'){
+        const senders=engine.db.list('dm4Orders').reverse().filter(r=>r.state==='review'&&(r.senderReference||r.reference)).slice(0,100)
+          .map(r=>({reference:r.senderReference||r.reference,cents:r.cents??null,state:r.alert||r.flags.join(', ')||'review'}));
+        const credits=engine.db.list('dm4Credits').reverse().slice(0,100).filter(r=>!r.consumedBy||r.conflict)
+          .map(r=>({reference:r.receiverReference||r.reference,cents:r.cents,state:r.conflict?'conflict':r.state}));
+        return {senders,credits};
+      }
+      if(op==='history-report'){
+        assert(m.after==null||Number.isSafeInteger(m.after)&&m.after>=0);
+        const page=engine.db.page('tickets',m.after||0,101);
+        return {total:engine.db.count('tickets'),rows:page.slice(0,100).map(v=>{const sale=engine.db.read('ticketRequests',v.requestId);
+          return {ticket:v.label,source:v.source||'new',name:sale.name,phone:sale.phone,
+          reference:sale.originalCustomerReference||sale.reference||'',price:sale.price,
+          date:v.saleDate||v.assignedAt.slice(0,10),by:v.importedBy||v.assignedBy,
+          importedAt:v.importedAt||'',eligible:sale.status==='approved'&&v.drawEligible!==false}}),
+          after:page.length>100?page[99].cursor:null};
+      }
+      exclusive=true;
+      try{
+        const db=engine.db;
+        if(!db.read('settings','station-admin'))db.write('settings','station-admin',actor);
+        const {account,cutoff}=db.read('settings','receiver');
+        const p=require('./policy.cjs')(db,account,engine.mode,cutoff);
+        return await require('./domain/history.cjs')(p).importRows(db,actor,m.rows);
+      }catch(e){
+        if(/^row_[0-9]+_[a-z_]+$/.test(e.message))return {invalid:e.message};
+        throw e;
+      }finally{exclusive=false;}
+    }

@@ -1,0 +1,14 @@
+     if(fs.existsSync(dir)){
+       assert(!fs.lstatSync(dir).isSymbolicLink(),'Cannot install over a linked directory.');
+       verify(dir);
+       const prior=hash(fs.readFileSync(path.join(dir,'SHA256SUMS.txt')));
+       if(prior==='3a0f35a436c4f286b7702eaf378ff2b878f62e8c8c69fbda1bb2fcdfa48cc710'||prior==='ae0d3fd2749689c4913b4075a483df2c898359abae77a931e213792d100292a1'){
+         assert(!await running(loginKey(home())),'Run Stop.cmd before updating this station.');
+         const prev=path.join(home(),'before-stations-3');
+         const next=path.join(home(),'checked-upgrade');
+         assert(!fs.existsSync(prev)&&!fs.existsSync(next),'Review previous installation first.');
+         fs.cpSync(__dirname,next,{recursive:true,errorOnExist:true,force:false});
+         verify(next);fs.renameSync(dir,prev);
+         try{fs.renameSync(next,dir);}catch(error){fs.renameSync(prev,dir);throw error;}
+       }
+     }

@@ -29,12 +29,10 @@ function pdf(ref,amount,extra=''){
   });
   return Buffer.from(data+index+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+data.length+'\n%%EOF\n');
 }
+// Stable fictional source avoids platform-dependent SVG font substitution.
 async function png(ref='FT263194G9Q5'){
-  const svg='<svg width="1150" height="360" xmlns="http://www.w3.org/2000/svg">'+
-    '<rect width="100%" height="100%" fill="white"/><g font-family="DejaVu Sans" font-size="48" fill="black">'+
-    '<text x="40" y="90">FICTIONAL RECEIPT</text><text x="40" y="190">Reference '+ref+'</text>'+
-    '<text x="40" y="285">Amount: ETB 30.00</text></g></svg>';
-  return require('sharp')(Buffer.from(svg)).png().toBuffer();
+  assert.ok(['FT263194G9Q5','FT263194G9Q6'].includes(ref));
+  return require('node:fs').readFileSync(require.resolve(ref.endsWith('6')?'./fictional-30-q6.png':'./fictional-30.png'));
 }
 async function run(t,{db,http,call,incoming,fixtureMedia,until,next}){
   const lab=await openLab(db,http);t.after(()=>lab.close());

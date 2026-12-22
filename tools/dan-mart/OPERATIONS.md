@@ -1,0 +1,34 @@
+# Dan Mart Round 4 | Private online operation
+
+## Where staff sign in after release
+
+Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The general website administrator page has a different authentication policy. There is no public signup or order form for this lottery. The shared URL is accessible on the internet. The server authenticates the staff member, checks verification and assignment, and restricts access by channel. Device signatures apply to ingestion. Browser sign-in is not restricted to a fixed PC or IP.
+
+| Staff | Scope |
+| --- | --- |
+| Admin | All Dan Mart channels, ledger, history import, reports, review, staff and gated draw |
+| Telegram | Telegram requests, manual intake, correction, status, ticket and reply preparation |
+| WhatsApp | Same functions for WhatsApp |
+| imo | Same functions for imo |
+
+### First use
+
+1. The authorized installer provisions only the Dan Mart administrator, using a client-controlled address. No personal accounts, test aliases or permanent support logins are assigned. Sign in with the verified work email and individual password. No authenticator is required. Never enter credentials on the general administrator page.
+2. Remember username saves the email in this browser. Leave it off on shared PCs. Sign out before changing users. Sessions require a fresh password after eight hours.
+3. Under Employee management, enter a name, a unique work email, a channel and a 16–100 character password. Select Create employee. Share the password privately with that person only. Repeat for additional operators. There is no requirement to fill all roles before first use.
+4. Each employee signs in, selects Send verification email, verifies their own mailbox and signs in again. No records are available before verification.
+5. Load assignments to edit name, email or role, reset a password, disable or reactivate an employee or view activity. A changed email needs a new password and fresh verification. Keep old accounts disabled when staff leave. Never share the administrator login. The owner can request temporary support separately.
+
+### Register and reports
+
+- Previously Sold Tickets accepts individual entries and UTF-8 CSV. Use the downloadable template. Keep ticket and mobile columns as text. Dates use YYYY-MM-DD. Each 50-row batch commits atomically. Earlier completed batches persist after a later error. Verify the reported offset before resuming.
+- Previously sold tickets are real records even while purchases are paused. Never insert a demonstration sale into the client register. Original digit strings are preserved. Zero-padded equivalents reserve the same number. References create permanent claims. Review data before import.
+- Use the request search for a complete name, individual name word, phone, exact ticket or reference. Use Find a sale in Previously Sold Tickets for the historical and approved register. Export sales CSV includes daily channel and method counts on screen. Face value includes historical records and is not proof of bank settlement. Reconcile against the private payment ledger. Review Activity log and Needs attention for gaps, rejected requests, verification outcomes and unresolved items.
+- Do not infer a match from the same amount and date. Verify the receiving account, payer and receiving references independently. A V2 retrieval failure or conflicting evidence stays under review. There is no forced payment approval. Never run a second payment to resolve a discrepancy.
+- Check the channel and conversation identifier before sending a prepared ticket reply. Staff confirm sending in the messaging app. No automatic customer messages are enabled.
+
+### Operation and recovery
+
+The online register uses Vercel and Firestore. It has no dependency on an owner's PC, PC5, ChatGPT or Codex. The client must keep the signed-in source devices and authorized relays online for continuous capture. Telegram uses the dedicated business connection, encrypted queue and client relay. WhatsApp and imo depend on approved open browser sessions. Unread alerts cannot guarantee capture of every unopened conversation. Keep the single collector on the verified CBE receiving device. Do not install a duplicate. A disconnected reader is not evidence of an empty inbox.
+
+After a power or network interruption, restore connectivity and sign in to the client Windows accounts. Check the corresponding relay and source session, then the dashboard connection status. Reconcile unread messages and offline gaps with the original source, especially beyond the 24-hour queue window. Do not purge pending spools or clear payment claims. Central sign-in and history remain available when a relay is off. Offline browser writes are not supported.
