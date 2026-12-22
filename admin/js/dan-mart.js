@@ -27,9 +27,33 @@ function hide(){
   $('log').replaceChildren();$('health').textContent='';$('support').hidden=true;$('assignments').replaceChildren();$('management').hidden=true;
   $('work').hidden=true;previous.reset();clearProof();clearInterval(poll);
   for(const name of ['rows','gaps','sources'])$(name).replaceChildren();
-  $('createEmployee').reset();$('submit').reset();search='';$('find').value='';page=null;
+  for(const id of ['mode','totals','stamp','sync'])$(id).textContent='';$('submit').reset();search='';$('find').value='';page=null;
+}
+const operator=location.search==='?operator=1';
+let locked=false,revision,lastRefresh=0;
+function stationCall(payload){
+  const id=crypto.randomUUID(),n=epoch;
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>finish({error:'Check the operator extension, internet and Chrome profile.'}),['manual','correct','complete'].includes(payload.op)?115000:16000);
+    function finish(result){
+      clearTimeout(timer);window.removeEventListener('message',receive);
+      if(n!==epoch)return reject(Error('Session changed.'));
+      if(result?.ok)return resolve(result);
+      if(['station_revoked','station_signature','not_installed'].includes(result?.error)){
+        locked=true;epoch++;hide();$('pairing').hidden=false;
+      }
+      const status={station_revoked:'Inactive. Ask the administrator for a pairing code.',station_signature:'Check the Windows clock and refresh.',invalid_pairing:'Code invalid, expired or already used.',not_installed:'Administrator setup must finish first.'};
+      reject(Error(status[result?.error]||result?.error||'Open this page in the paired Chrome profile.'));
+    }
+    function receive(e){
+      if(e.source===window&&e.origin===location.origin&&e.data?.type==='dm4-answer'&&e.data.id===id)finish(e.data.result);
+    }
+    window.addEventListener('message',receive);
+    window.postMessage({type:'dm4-request',id,payload},location.origin);
+  });
 }
 async function api(payload){
+  if(operator)return stationCall(payload);
   const user=auth.currentUser,n=epoch;
   if(!user)throw Error('Sign in again.');
   const token=await user.getIdToken();
@@ -79,7 +103,7 @@ async function refresh(after,gapAfter){
   $('management').hidden=v.role!=='administrator';
   for(const option of $('source').options)option.disabled=v.scope!=='admin'&&option.value!==v.scope;
   if(v.scope!=='admin')$('source').value=v.scope;
-  if(subscribed!==v.scope){
+  if(!operator&&subscribed!==v.scope){
     unsubscribe?.();subscribed=v.scope;
     unsubscribe=onSnapshot(doc(getFirestore(auth.app),'dm4Signals',v.scope),{includeMetadataChanges:true},snap=>{
       $('sync').textContent=snap.metadata.fromCache?'Reconnecting · check before entry':'Live sync · '+v.scope;
@@ -88,7 +112,7 @@ async function refresh(after,gapAfter){
     },()=>{$('sync').textContent='Live updates unavailable · periodic refresh only';});
   }
   browsing=!!(after||gapAfter);
-  $('mode').textContent=(v.scope==='admin'?'Administrator':v.scope+' operator')+' · '+(v.enabled?'Configured · server verifies every request':'Inactive');
+  $('mode').textContent=(v.scope==='admin'?'Administrator':v.scope+' operator')+(operator?' · '+v.workstation.toUpperCase()+' · '+v.operator:'')+' · '+(v.enabled?'Configured · server verifies every request':'Inactive');
   $('submitButton').disabled=!v.enabled;
   previous.visible(v.role==='administrator');
   $('totals').textContent=Object.entries(v.totals).map(([label,n])=>label+' '+n).join(' · ');
@@ -199,52 +223,39 @@ $('drawFinal').onclick=run(async()=>{
  const confirm=prompt('This saves the final winner once. Type dan-mart-round-4 to proceed.');
  if(confirm==='dan-mart-round-4')notice('Saved winning ticket '+(await api({op:'final-draw',confirm})).winner);
 });
-async function staff(p={op:'staff'}){
+async function staff(p={op:'workstations'}){
   const v=await api(p);
-  if(!v.people)return staff();
+  if(!v.stations)return staff();
   const box=$('assignments');box.replaceChildren();
-  if(!Object.keys(v.assignments).length)box.textContent='No employees yet. Create the first operator below.';
-  for(const [uid,ch] of Object.entries(v.assignments)){
-    const person=v.people[uid],row=document.createElement('fieldset');
-    const label=document.createElement('legend');
-    label.textContent=[person.name,ch,person.disabled?'Disabled':person.verified?'Active':'Email verification pending'].join(' · ');
-    row.append(label);
-    const field=(type,value,title)=>{
-      const el=document.createElement('input');el.type=type;el.value=value;el.placeholder=title;
-      el.setAttribute('aria-label',title);el.autocomplete=type==='password'?'new-password':'off';
-      row.append(el);return el;
-    };
-    const name=field('text',person.name,'Employee name'),email=field('email',person.email,'Employee email');
-    const role=$('createEmployee').elements.channel.cloneNode(true);role.value=ch;role.setAttribute('aria-label','Assigned channel');row.append(role);
-    const pw=field('password','','New password for reset or email change');
-    const take=()=>{const password=pw.value;pw.value='';if(password.length<16)throw Error('Use at least 16 characters.');return password};
-    button(row,'Save changes',async()=>{
-      const changed=email.value.trim().toLowerCase()!==person.email.toLowerCase();
-      if(confirm('Update '+person.email+' and end current sessions?'))await staff({op:'edit-employee',uid,name:name.value,email:email.value,channel:role.value,...(changed?{password:take()}:{})});
+  for(const s of v.stations){
+    const row=document.createElement('fieldset'),label=document.createElement('legend');
+    label.textContent=s.id.toUpperCase()+' · '+s.channel+' · '+(s.operator?'Active · '+s.operator:'Inactive');
+    const name=document.createElement('input');name.placeholder='Assigned operator name';name.maxLength=80;
+    name.value=s.operator;name.setAttribute('aria-label',s.id+' operator name');
+    row.append(label,name);
+    button(row,s.operator?'Replace workstation':'Create pairing code',async()=>{
+      if(!name.value.trim())throw Error('Enter the operator name first.');
+      if(s.operator&&!confirm('The current workstation stays active until the new one pairs. Deactivate first if lost. Continue?'))return;
+      const v=await api({op:'issue-code',slot:s.id,name:name.value});
+      const out=document.createElement('input');out.readOnly=true;out.size=34;out.value=v.code;out.onclick=()=>out.select();
+      const wrap=document.createElement('div');wrap.append('One use · expires '+date(v.until)+' ',out);
+      button(wrap,'Copy code',async()=>{out.select();await navigator.clipboard.writeText(out.value);notice('Copied. Use privately on '+s.id.toUpperCase()+'.')});
+      row.replaceChildren(label,wrap);
+      button(row,'Cancel code and deactivate',()=>deactivate());
+      setTimeout(()=>{out.value='';wrap.textContent='Code expired. Refresh workstations.'},600000);
     });
-    button(row,'Reset password',async()=>{
-      if(confirm('Reset the password and revoke sessions for '+person.email+'?'))await staff({op:'reset-password',uid,password:take()});
-    });
-    button(row,person.disabled?'Reactivate':'Disable',async()=>{
-      if(confirm((person.disabled?'Reactivate ':'Disable ')+person.email+'?'))await staff({op:'employee-login',uid,enable:person.disabled});
-    });
-    const history=document.createElement('div');let after;
-    button(row,'Activity history',()=>show(null));
-    const more=document.createElement('button');more.textContent='Older activity';more.hidden=true;
-    more.onclick=run(()=>show(after));
-    async function show(cursor){
-      const r=await api({op:'employee-history',uid,after:cursor});history.replaceChildren();
-      for(const item of r.rows){const line=document.createElement('p');line.textContent=item.join(' · ');history.append(line)}
-      after=r.after;more.hidden=!after;
+    async function deactivate(){
+      if(confirm('Cancel any code and block '+s.id.toUpperCase()+' now?'))await staff({op:'deactivate',slot:s.id});
     }
-    row.append(history,more);box.append(row);
+    if(s.operator||s.pending)button(row,'Deactivate',deactivate);
+    if(s.pending)row.append(' Code pending until '+date(s.pending));
+    box.append(row);
   }
-  $('expiry').textContent=!v.support?'No support account configured':v.until>Date.now()?'Diagnostics end '+date(v.until):'Support locked';
 }
 $('staff').onclick=run(()=>staff());
 $('revoke').onclick=run(()=>staff({op:'revoke-support'}));
 $('grant').onsubmit=run(()=>staff({op:'grant-support',reason:$('grant').elements.reason.value,minutes:Number($('grant').elements.minutes.value)}));
-$('createEmployee').onsubmit=run(async()=>{const f=$('createEmployee'),values=Object.fromEntries(new FormData(f));f.elements.password.value='';await staff({op:'create-employee',...values});f.reset();});
+
 $('diagnose').onclick=run(async()=>{
   const r=await api({op:'diagnostics'});$('support').hidden=false;
   $('health').textContent=r.health.map(x=>x.channel+' · '+(x.online&&Date.now()-x.at<120000?'connected':'check connection')).join(' | ')+' · until '+date(r.until);
@@ -255,11 +266,41 @@ $('emailCheck').onclick=run(async()=>{
   notice('Verification sent. Open the email, then sign in again.');
 });
 const previous=window.previousSales(api);
+if(operator){
+ $('login').hidden=true;$('logout').hidden=true;$('find').placeholder='Name, phone or ticket';
+ notice('Checking workstation…');$('notice').dataset.network='true';
+ let busy=false;
+ async function check(){
+  if(busy||locked)return;
+  busy=true;
+  try{
+   const s=await stationCall({op:'status'});
+   if($('work').hidden||!browsing&&(revision!==s.revision||Date.now()-lastRefresh>60000)){
+     await refresh();revision=s.revision;lastRefresh=Date.now();
+   }
+   if(!locked){$('pairing').hidden=true;$('sync').textContent='Connected · '+date(Date.now());if($('notice').dataset.network)notice('');delete $('notice').dataset.network}
+  }catch(e){
+    if(!locked){epoch++;hide();$('sync').textContent='Reconnecting';$('notice').dataset.network='true'}
+    notice(e.message);
+  }finally{busy=false}
+ }
+ $('pairing').onsubmit=run(async()=>{
+   const code=$('pairCode').value.trim().toUpperCase();$('pairCode').value='';
+   await stationCall({op:'pair',code});locked=false;revision=null;notice('');$('pairing').hidden=true;await check();
+ });
+ window.addEventListener('online',check);
+ window.addEventListener('pageshow',check);
+ window.addEventListener('pagehide',()=>{epoch++;hide()});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void check()});
+ setInterval(check,10000);await check();
+}else{
 await setPersistence(auth,browserSessionPersistence);
 onAuthStateChanged(auth,user=>{
-  epoch++;hide();$('logout').hidden=!user;$('login').hidden=!!user;notice(user?'':'Sign in with your assigned staff account.');
+  epoch++;hide();$('logout').hidden=!user;$('login').hidden=!!user;notice(user?'':'Administrator sign-in. Operators use the installed workstation shortcut.');
   if(!user){saveName=false;$('email').value='';}
   $('emailCheck').hidden=!user||user.emailVerified;
   if(user&&!user.emailVerified){notice('Verify your staff email before opening the inbox.');return;}
   if(user){$('support').hidden=false;void run(refresh)();poll=setInterval(()=>{if(!document.hidden&&!browsing)void run(refresh)();},30000);}
 });
+
+}

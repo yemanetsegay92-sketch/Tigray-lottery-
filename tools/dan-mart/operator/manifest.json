@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Dan Mart Round 4 · Operator",
+  "version": "1.0.0",
+  "description": "Open the assigned Dan Mart dashboard and sign workstation requests.",
+  "host_permissions": [
+    "https://www.tigraylottery.com/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_title": "Open assigned workstation"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.tigraylottery.com/admin/dan-mart?operator=1*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

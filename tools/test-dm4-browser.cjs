@@ -2,7 +2,7 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs');
 (async()=>{
  const browser=await chromium.launch({channel:'chrome',headless:true});
- try{for(const scope of ['admin','telegram','whatsapp','imo']){
+ try{for(const scope of ['admin']){
   const page=await browser.newPage(),errors=[];
   page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{
@@ -27,6 +27,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   await page.waitForSelector('#work');assert.match(await page.innerText('#mode'),/Inactive/);
   assert.equal(await page.isVisible('#management'),scope==='admin');assert.equal(await page.isVisible('#previous'),scope==='admin');
   assert.equal(await page.locator('#otp').count(),0);
+  assert.equal(await page.locator('#createEmployee').count(),0);
   await page.fill('#find','Sample');await page.click('#lookup button');await page.click('#logout');
   await page.waitForSelector('#login');assert.equal(await page.isVisible('#work'),false);assert.deepEqual(errors,[]);
   console.log('PASS',scope);await page.close();

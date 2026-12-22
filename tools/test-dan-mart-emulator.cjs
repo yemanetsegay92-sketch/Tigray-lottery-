@@ -102,7 +102,7 @@ test('HTTP boundary validates isolated tenant, password, membership and station 
  assert.equal((await request('wrong-provider')).n,403);
  assert.equal((await request('other')).n,403);
  const employeeView=await request('valid');
- assert.equal(employeeView.data.role,'employee');assert.equal(employeeView.data.enabled,false);
+ assert.equal(employeeView.n,403); // password identities no longer grant operator access
  assert.equal((await request('',signed(1,{op:'list'}))).n,403);
  assert.equal((await request('',{...signed(0,{op:'heartbeat'}),signature:'invalid'})).n,403);
  assert.equal((await request('',signed(0,{op:'heartbeat',online:true}))).n,200);
@@ -287,7 +287,8 @@ test('server-only collections and reserved lottery reject browser writes',async(
    await assertFails(getDoc(doc(operator,'dm4Signals','telegram')));
    await assertFails(getDoc(doc(scoped('support'),'dm4Signals','admin')));
    await assertFails(getDoc(doc(operator,'dm4Orders','hidden')));
-   const marker=doc(operator,'dm4Signals','whatsapp');
+   await assertFails(getDoc(doc(operator,'dm4Signals','whatsapp')));
+   const marker=doc(scoped('admin'),'dm4Signals','whatsapp');
    const first=(await getDoc(marker)).data().revision;
    const second=doc(scoped('admin'),'dm4Signals','admin');
    const adminFirst=(await getDoc(second)).data().revision;

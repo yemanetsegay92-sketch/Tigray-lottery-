@@ -27,6 +27,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/dm4-paired-workstations": false,
       "codex/dan-mart-round-4": false,
       "codex/dan-mart-rc2": false,
       "codex/yoas-secure-test-222": false,

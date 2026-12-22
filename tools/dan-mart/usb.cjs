@@ -26,6 +26,8 @@ assert.equal(hash(read(path.join(app,'collector/parser.js'))),'080e6b75423f0a3fa
 assert(read(path.join(app,'collector/offscreen.js')).toString().includes('standardFontDataUrl'));
 for(const f of ['device.cjs','image.cjs','normalize.ps1','inbox.cjs','parse.cjs','store.cjs','sync.cjs'])stage('yoas-desktop/app/'+f,read(path.join(root,'tools/yoas-desktop/app',f)));
 for(const f of ['relay.cjs','check.cjs','startup.cjs'])stage('dan-mart/'+f,read(path.join(here,f)));
+for(const n of ['manifest.json','bridge.js','worker.js'])stage('operator/'+n,read(path.join(here,'operator',n)));
+put('Install-Operator.cmd',read(path.join(here,'Install-Operator.cmd')).toString().replace(/\r?\n/g,'\r\n'));
 const url='https://www.tigraylottery.com/admin/dan-mart';
 const login='[InternetShortcut]\r\nURL='+url+'\r\n';
 put('Dan Mart Login.url',login);stage('Login.url',login);
@@ -43,4 +45,5 @@ const list=dir=>fs.readdirSync(dir,{recursive:true}).filter(n=>fs.statSync(path.
 }).join('\n');
 stage('SHA256SUMS.txt',list(app));
 put('Install.cmd',cmd+'cd Station || exit /b 1\r\n'+check+'set "dst=%LOCALAPPDATA%\\DanMart4\\Station"\r\nif exist "%dst%" (echo Existing installation preserved. Check the installed version before updating. & pause & exit /b 1)\r\nrobocopy . "%dst%" /E /R:1 /W:1 /XJ >nul\r\nif errorlevel 8 (echo Copy failed & pause & exit /b 1)\r\ncd /d "%dst%" || exit /b 1\r\n'+check+'powershell.exe -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; $d=Join-Path ([Environment]::GetFolderPath(\'Desktop\')) \'Dan Mart Round 4\'; [void][IO.Directory]::CreateDirectory($d); foreach($name in @(\'Login.url\',\'Check.cmd\',\'Enroll.cmd\',\'Telegram-enroll.cmd\',\'Start.cmd\',\'Stop.cmd\',\'Enable-startup.cmd\',\'Disable-startup.cmd\')){ $l=$s.CreateShortcut((Join-Path $d ($name.Split(\'.\')[0]+\'.lnk\'))); $l.TargetPath=Join-Path $env:dst $name; $l.WorkingDirectory=$env:dst; $l.Save() }"\r\nif errorlevel 1 (echo Desktop shortcuts unavailable. Open the installed folder below.)\r\necho Installed in "%dst%". No account has been connected.\r\npause\r\n');
+require('node:child_process').execFileSync(process.execPath,[path.join(here,'build-office.cjs'),dest]);
 const sums=list(dest);put('USB-SHA256.txt',sums);console.log('Verified file list',sums.split('\n').length,hash(sums));
