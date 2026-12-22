@@ -962,6 +962,16 @@ module.exports = async (req, res) => {
   try {
     const body = readBody(req);
     const action = String(body.action || '').trim().toLowerCase();
+    if(action==='dm4-invitation'){
+      res.setHeader('Cache-Control','private, no-store');
+      try{
+        if(process.env.VERCEL_ENV==='production'&&req.headers.origin==='https://www.tigraylottery.com'&&
+           req.headers['content-type']==='application/json'&&JSON.stringify(body).length<2048&&
+           await require('../../lib/dan-mart/invitation.cjs').redeem(adminDb(),getAuth(),body))
+          return res.status(200).json({ok:true});
+      }catch{/* Never log invitation credentials or provider responses. */}
+      return res.status(403).json({ok:false});
+    }
     if(action==='dm4-manager'||action==='dm4-pair-source'){
       res.setHeader('Cache-Control','private, no-store');
       try{
