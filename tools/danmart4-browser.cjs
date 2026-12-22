@@ -33,6 +33,10 @@ module.exports=async function browser({run,db,identity,initData,env,admin,gm,ver
   const url='https://fixture.invalid/danmart4';
   await page.goto(url+'#tgWebAppData=fixture');
   await page.fill('#customer','Browser Guest');await page.fill('#phone','0700000008');
+  const assigned=new Set((await db.collection('tickets').get()).docs.map(d=>d.data().label));
+  const choice=Array.from({length:9},(_,i)=>String(900001+i)).find(x=>!assigned.has(x));
+  await page.fill('#preferred',[...assigned][0]);await page.waitForSelector('#availability:has-text("Unavailable")');
+  await page.fill('#preferred',choice);await page.waitForSelector('#availability:has-text("Available.")');
   await page.locator('#submission').evaluate((form,png)=>{
    const data=new DataTransfer();
    data.items.add(new File([Uint8Array.from(atob(png),c=>c.charCodeAt(0))],'receipt.png',{type:'image/png'}));
@@ -40,6 +44,7 @@ module.exports=async function browser({run,db,identity,initData,env,admin,gm,ver
   },pic);
   await page.click('#submit');await page.click('#copy');
   const copied=await page.evaluate(()=>navigator.clipboard.readText());
+  assert(copied.includes("Ticket Number: "+choice));
   assert.match(copied,/Browser Guest[\s\S]*Ticket Number: 90000[1-9][\s\S]*APPROVED/);
   assert.equal(await page.inputValue('#customer'),'');
   assert.equal(await page.isVisible('#manage'),false);
@@ -48,6 +53,7 @@ module.exports=async function browser({run,db,identity,initData,env,admin,gm,ver
   await page.waitForSelector('#message');assert.equal(await page.inputValue('#message'),copied.replaceAll('\r\n','\n'));
   await page.goto(url+'?manager=1');await page.click('summary');await page.waitForSelector('#pause');
   await page.goto(url);await page.fill('#email','admin@example.invalid');await page.fill('#pass','fixture');await page.click('#signin button');
+  await page.fill('#preferred',choice);await page.waitForSelector('#availability:has-text("Unavailable")');
   await page.click('summary');await page.click('#report');await page.waitForFunction(()=>document.querySelector('#daily').textContent.includes('ETB'));
   assert.match(await page.textContent('#summary'),/12,500 ETB/);
   assert.equal(await page.isVisible('#start'),false);assert.deepEqual(errors,[]);
