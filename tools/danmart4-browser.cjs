@@ -49,7 +49,7 @@ module.exports=async function browser({run,db,identity,initData,env,admin,gm,ver
   await page.goto(url+'?manager=1');await page.click('summary');await page.waitForSelector('#pause');
   await page.goto(url);await page.fill('#email','admin@example.invalid');await page.fill('#pass','fixture');await page.click('#signin button');
   await page.click('summary');await page.click('#report');await page.waitForFunction(()=>document.querySelector('#daily').textContent.includes('ETB'));
-  assert.match(await page.textContent('#summary'),/12,500 ETB/);
+  assert.match(await page.textContent('#summary'),/15,000 ETB/);
   assert.equal(await page.isVisible('#start'),false);assert.deepEqual(errors,[]);
   console.log('Chromium passed receipt paste, Telegram submission, clipboard copy, retrieval and reports');
  }finally{await b.close()}

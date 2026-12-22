@@ -41,6 +41,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/danmart4-no-cutoff": false,
       "codex/danmart4": false,
       "codex/danmart-online": false,
       "codex/dm4-invitation": false,

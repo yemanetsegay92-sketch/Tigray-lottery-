@@ -101,7 +101,6 @@ async function list(after){
  if(data.uncreated){$('status').textContent='General Manager · Not created';return}
  $('work').hidden=false;
  $('status').textContent=[data.role,'2,500 ETB',data.active?'Sales active':'Sales paused or sold out'].join(' · ');
- $('cutoff').textContent='Eligible bank transfers from '+time.format(data.cutoff)+'.'+data.fraction+' EAT (Africa/Addis_Ababa)';
  $('submit').disabled=!data.active;
  $('rows').replaceChildren();data.rows.forEach(render);if(!data.rows.length)$('rows').textContent='No matching submissions';
  $('more').hidden=!data.after;
@@ -143,7 +142,7 @@ bind('report',async()=>{
  $('daily').textContent=rows.map(r=>r.employee+' · '+r.tickets+' tickets · '+r.total+' ETB').join('\n')||'No approved sales';
 });
 bind('provision',async()=>{
- if(!confirm('Create the paused lottery now? This permanently fixes its payment cutoff.'))return;
+ if(!confirm('Create the paused lottery now?'))return;
  await api('create',{email:$('owner').value.trim(),number:$('receiver').value.trim()});$('provision').reset();await list();
 },'submit');
 $('submission').oninput=()=>nonce=crypto.randomUUID();
