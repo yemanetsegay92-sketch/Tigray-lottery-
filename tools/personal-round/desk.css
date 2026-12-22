@@ -1,0 +1,23 @@
+*{box-sizing:border-box}body{font:15px/1.45 "Segoe UI",sans-serif;color:#162e35;background:#f3f6f5;margin:0}
+header,footer,.row,.tabs,.actions,form,#cards{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+header{padding:14px max(4vw,calc((100% - 1150px)/2));background:#102e36;color:white}
+.brand{letter-spacing:.08em;color:#9ef2cc;font-size:20px;border-right:1px solid #81999c;margin-right:12px;padding-right:14px}
+main{margin:24px auto;width:92%;max-width:1150px}h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-.6px}
+h2{font-size:19px}small{font-weight:bold;font-size:12px;letter-spacing:.1em;color:#4c6569}
+p{margin:8px 0;color:#4b6469}button,input{border:1px solid #b9cbca;border-radius:7px;padding:9px 14px;font:inherit}
+button{background:#08685f;color:white;border-color:transparent;font-weight:600;cursor:pointer}
+button:disabled{cursor:default;opacity:.55}button:hover:enabled{box-shadow:0 0 0 3px #72b5ab6b}
+.light,.tabs button:not(.active){background:white;color:#194943;border-color:#bed0ce}
+section,details,.channel{padding:16px 18px;border:1px solid #d8e3e1;border-radius:12px;background:white;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.channel{margin-bottom:0;display:flex;flex-direction:column}
+.channel strong{font-size:17px}.channel p{font-size:14px;min-height:44px}.channel .actions{margin-top:auto}
+.channel code{font-size:14px;user-select:all}.channel button{font-size:14px;padding:6px 12px}
+summary{font-weight:600;cursor:pointer}details p{font-size:14px}code{overflow-wrap:anywhere}
+.actions,#cards,form{justify-content:flex-start}form{align-items:end;margin-top:12px}label{font-size:13px}input:not([type=checkbox]){display:block;max-width:240px;margin-top:4px}
+#alert:not(:empty),#intro{background:#e0eee9;padding:11px 14px;border-radius:8px}#alert:not(:empty){background:#fff0d4;color:#783e13}
+.order{display:grid;grid-template-columns:1fr 1.6fr 1.6fr 1.2fr;gap:16px;padding:13px 0;border-bottom:1px solid #e5ecec;align-items:center;overflow-wrap:anywhere}
+.order:last-child{border:none}.order button{font-size:14px}.good{color:#00705c}.hold{color:#995216}
+#rows pre{font:15px/1.5 "Segoe UI";white-space:pre-wrap;user-select:text}
+footer{margin:24px 0;color:#54676c;font-size:14px}
+@media(max-width:950px){.grid,.order{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.grid,.order{grid-template-columns:1fr}}

@@ -1,0 +1,10 @@
+YOAS Round 4 | Windows x64 | isolated station test
+For the Toshiba and each client test PC. No central sync or live sales. Use fictional data only.
+1. Extract ALL files into a short local folder. Never run from the ZIP. Use Windows 10/11 x64 with Windows PowerShell and Chrome 120 or later for extensions.
+2. Double-click Install.cmd once under the assigned Windows user. Then use Start.cmd or YOAS-Round4-Station Start on the desktop. The dashboard opens in your default browser.
+3. Keep Practice selected. Click Run four sample orders once and wait for four fictional approvals. For phone tests use the unused cards BEFORE the sample run. A repeated reference must never produce another ticket.
+4. Optional Chrome reader. Open chrome://extensions in the approved profile. Enable Developer mode and Load unpacked from %LOCALAPPDATA%\YOAS-Round4-Station\program\reader. Verify each direct chat. Click Start for that channel, enter its private code in the reader, confirm and start. Leave the chat open. Send only fictional messages. No automatic replies.
+5. The collector is included in the adjacent collector folder. Load it only on a clean designated receiving test PC. NEVER install a second collector, move a paired extension or change an existing account. Leave My test and bank setup alone for client practice. Only the authorized receiving station should ever be paired. Do not enter client banking data here.
+6. Stop.cmd closes this local worker safely. Wait for any work to finish first. It does not disable Chrome or receipt retries. After restart run Start and pair test chats again. On internet loss check for missed messages. Records stay on this Windows account.
+7. If Start fails, close other local Round 4 test workers using their own Stop, check ports 49751/49752 and run Check.cmd. Do not disable Windows protection or open firewall ports. Never copy the installed data folder. Only hand out the original ZIP.
+8. Each PC is independent. These test records cannot be pooled for a live draw. Client operation requires the separate authorized shared service, station and employee enrollment and bank/device verification. Purchases remain disabled.

@@ -1,13 +1,13 @@
 'use strict';
 // Offline-only. Produce records for review by the authorized installer.
 // No Firebase Admin initialization or production writes from this utility.
-const {ID,ACCOUNT,spec,roster,binding,channels,insist}=require('../../lib/dan-mart/policy.cjs');
+const {stations:routesByPC,ID,ACCOUNT,spec,roster,binding,channels,insist}=require('../../lib/dan-mart/policy.cjs');
 const {createPublicKey}=require('node:crypto');
 const fs=require('node:fs');
 const path=require('node:path');
 function template(){
-  return {administrator:'',employees:Array(8).fill(''),devices:Array.from({length:5},(_,i)=>({
-    id:'pc'+(i+1),publicKey:'',routes:i<4?{[channels[i]]:''}:{},extensions:{}}))};
+  return {administrator:'',employees:Array(3).fill(''),support:null,devices:Array.from({length:4},(_,i)=>({
+    id:'pc'+(i+1),publicKey:'',routes:{[routesByPC['pc'+(i+1)]]:''},extensions:{}}))};
 }
 function plan(input){
   insist(ACCOUNT.number,'private_receiver_not_configured',400);
@@ -16,7 +16,8 @@ function plan(input){
     insist(k.asymmetricKeyType==='ed25519'&&k.export({format:'der',type:'spki'}).toString('base64')===publicKey);
     return {id,publicKey,routes,enabled:false};
   });
-  const control={administrator:input.administrator,employees:input.employees,devices,
+  const control={administrator:input.administrator,employees:input.employees,devices,support:input.support||null,
+    assignments:input.assignments||Object.fromEntries(input.employees.map((id,i)=>[id,channels[i]])),
     active:false,installationAccepted:false,verifiedBinding:null,verifiedAtMs:null,startMs:null};
   const collector=roster(control);
   const stations=devices.map(({id,publicKey,routes},i)=>{
@@ -28,7 +29,7 @@ function plan(input){
     }
     return {lotteryId:ID,id,publicKey,routes,extensions,authorized:false};
   });
-  return {records:{['lotteries/'+ID]:spec(),['dm4Control/'+ID]:control,
+  return {records:{['dm4Lotteries/'+ID]:spec(),['dm4Control/'+ID]:control,
     ['autoApprovalActivations/'+ID]:{version:1,enabled:false,account:ACCOUNT.number,holderKey:ACCOUNT.holderName}},
     stations,expectedBinding:binding(collector)};
 }

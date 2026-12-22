@@ -21,10 +21,10 @@ const now=Date.now(),cutoff=now-3600000;
 const env={VERCEL_ENV:'production',LOTTERY_CBE_AUTO_APPROVAL_ENABLED:'true',CHECK_ET_API_KEY:'mock',
  LOTTERY_CBE_AUTO_APPROVAL_START_AT:new Date(cutoff).toISOString(),LOTTERY_CBE_AUTO_APPROVAL_CRON_SECRET:'a'.repeat(40),
  LOTTERY_CBE_RECEIPT_OCR_ENABLED:'true',DAN_MART_ROUND_4_LIVE:'true'};
-const keys=Array.from({length:5},()=>crypto.generateKeyPairSync('ed25519'));
+const keys=Array.from({length:4},()=>crypto.generateKeyPairSync('ed25519'));
 const devices=keys.map(({publicKey},i)=>({id:'pc'+(i+1),publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64'),
   enabled:true,routes:i===0?{collector:key(1)}:i===1?{telegram:key(2)}:i===2?{whatsapp:key(3)}:i===3?{imo:key(4)}:{}}));
-const cfg={administrator:'admin',employees:Array.from({length:8},(_,i)=>'user'+i),devices,
+const cfg={administrator:'admin',assignments:{user0:'whatsapp',user1:'telegram',user2:'imo'},employees:Array.from({length:3},(_,i)=>'user'+i),devices,
  active:true,installationAccepted:true,verifiedBinding:binding(devices[0]),verifiedAtMs:cutoff-60000,startMs:cutoff};
 const employee={uid:'user0'},admin={uid:'admin'};
 const signed=(i,p)=>{
@@ -34,7 +34,7 @@ const signed=(i,p)=>{
  return {device,at,payload,signature};
 };
 const [collector,tg,wa,imo]=[0,1,2,3].map(i=>deviceActor(cfg,signed(i,{})));
-const l=db.collection('lotteries').doc(ID);
+const l=db.collection('dm4Lotteries').doc(ID);
 const other=db.collection('lotteries').doc('other');
 const reference=i=>'FT'+String(i).padStart(10,'1');
 const image=(i,amount=2500)=>pdf(reference(i),amount).toString('base64');
@@ -84,21 +84,22 @@ test('inactive, installation, cutover, exact receiver, key, channel, timestamp a
  await assert.rejects(dispatch(db,employee,{op:'reject'}));
  assert.equal(calls.length,0);
 });
-test('HTTP boundary validates tenant, MFA, membership and station signatures, even for a read',async()=>{
+test('HTTP boundary validates isolated tenant, password, membership and station signatures, even for a read',async()=>{
  const {handle}=require('../lib/dan-mart/api.cjs');
  const policy=db.collection('securityConfiguration').doc('adminAuth');
- await policy.create({tenantId:'staff',publicAdminRecoveryBlocked:true});
+ await policy.create({tenantId:'general',publicAdminRecoveryBlocked:true});
+ await db.collection('securityConfiguration').doc('dm4Auth').create({tenantId:'staff'});
  const auth={tenantManager:()=>({authForTenant:tenant=>({verifyIdToken:async(token,revoked)=>{
     assert.equal(tenant,'staff');assert.equal(revoked,true);
     // The verifier takes its clock sample before reading the tenant policy.
     return {uid:token==='other'?'outsider':'user0',auth_time:Math.floor(Date.now()/1000)-10,
-      firebase:{tenant,sign_in_second_factor:token==='no-factor'?null:'totp'}};
+      email_verified:true,firebase:{tenant,sign_in_provider:token==='wrong-provider'?'custom':'password'}};
  }})})};
  async function request(token,body={payload:{op:'list'}}){
     const res={status(n){this.n=n;return this;},json(data){this.data=data;}};
     await handle(db,auth,token,{lotteryId:ID,...body},res);return res;
  }
- assert.equal((await request('no-factor')).n,403);
+ assert.equal((await request('wrong-provider')).n,403);
  assert.equal((await request('other')).n,403);
  const employeeView=await request('valid');
  assert.equal(employeeView.data.role,'employee');assert.equal(employeeView.data.enabled,false);
@@ -183,7 +184,7 @@ test('manual employee submission and explicit unresolved message queue, versione
  await dispatch(db,admin,{op:'resolve-gap',id:gap.id,at:gap.at,note:'Checked source'},deps);
  const pending=(await dispatch(db,employee,{op:'list'},deps)).gaps;
  assert.equal(pending.some(g=>g.id===gap.id),false);
- assert.ok(pending.some(g=>g.channel==='collector'));
+ assert.ok(pending.every(g=>g.channel==='whatsapp'));
 });
 test('dedicated Telegram webhook to encrypted queue to station to stored proof, without Test 222 routing',async()=>{
  const {receive,telegramEnv}=require('../lib/dan-mart/telegram.cjs');
@@ -229,12 +230,12 @@ test('per-thread unread alerts survive reader restarts and never mix channels',a
  for(const a of [wa,imo])for(const r of [1,2])await dispatch(db,a,{...badge,route:key('unread',r)},deps);
  await dispatch(db,wa,{...badge,position:2,message:'reloaded',count:4},deps);
  const inbox=(await dispatch(db,employee,{op:'list'},deps)).gaps.filter(g=>g.problem==='unread');
- assert.equal(inbox.length,4);assert.equal(new Set(inbox.map(x=>x.thread)).size,4);
+ assert.equal(inbox.length,2);assert.equal(new Set(inbox.map(x=>x.thread)).size,2);
  const item=inbox.find(g=>g.count===4);
  assert.equal(item.thread,key('whatsapp',wa.account,badge.route).slice(0,12));
  await dispatch(db,admin,{op:'resolve-gap',id:item.id,at:item.at,note:'Inspected fixture'},deps);
  await dispatch(db,wa,{...badge,message:'reloaded',count:4},deps);
- assert.equal((await dispatch(db,employee,{op:'list'},deps)).gaps.filter(g=>g.problem==='unread').length,3);
+ assert.equal((await dispatch(db,employee,{op:'list'},deps)).gaps.filter(g=>g.problem==='unread').length,1);
 });
 test('review-first receipt retains the same conversation until the customer details arrive',async()=>{
  const a=await svc.receive(imo,msg(71,{bytes:image(71,5000)}));
@@ -263,9 +264,9 @@ test('parallel verified purchases and replays across workers share a single stoc
  const before=(await l.get()).data().nextTicketNumber;
  const results=await Promise.all([...rows,rows[0],rows[0]].map(id=>service(db,deps).settle(admin,id)));
  assert.ok(results.every(r=>r.state==='approved'));
- const issued=(await db.collection('tickets').get()).docs.map(s=>s.data());
+ const issued=(await db.collection('dm4Tickets').get()).docs.map(s=>s.data());
  assert.equal(issued.length,before-1+rows.length);assert.equal(new Set(issued.map(t=>t.number)).size,issued.length);
- assert.ok(issued.every(t=>t.number>=1&&t.number<=100000&&t.label===String(t.number).padStart(6,'0')));
+ assert.ok(issued.every(t=>t.number>=1&&t.label===String(t.number).padStart(6,'0')));
  assert.equal((await db.collection('paymentClaims').get()).size,issued.length);
  assert.deepEqual((await other.get()).data(),{price:10,status:'active',paymentAccounts:[{bank:'example'}]});
  assert.ok((await db.collection('dm4Audit').get()).size>issued.length*2);
@@ -279,12 +280,170 @@ test('server-only collections and reserved lottery reject browser writes',async(
  const sandbox=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8080}});
  try{
    await db.collection('users').doc('leader').set({role:'generalAdmin'});
+   const {onSnapshot}=require('firebase/firestore');
+   const scoped=(uid,tenant='staff')=>sandbox.authenticatedContext(uid,{email_verified:true,auth_time:Math.floor(Date.now()/1000),firebase:{tenant,sign_in_provider:'password'}}).firestore();
+   await assertFails(getDoc(doc(scoped('user0','general'),'dm4Signals','whatsapp')));
+   const operator=scoped('user0');
+   await assertFails(getDoc(doc(operator,'dm4Signals','telegram')));
+   await assertFails(getDoc(doc(scoped('support'),'dm4Signals','admin')));
+   await assertFails(getDoc(doc(operator,'dm4Orders','hidden')));
+   const marker=doc(operator,'dm4Signals','whatsapp');
+   const first=(await getDoc(marker)).data().revision;
+   const second=doc(scoped('admin'),'dm4Signals','admin');
+   const adminFirst=(await getDoc(second)).data().revision;
+   const changed=(d,old)=>new Promise((ok,no)=>{
+     const timer=setTimeout(()=>{stop();no(Error('No live update'));},8000);
+     const stop=onSnapshot(d,v=>{if(v.data()?.revision!==old){clearTimeout(timer);stop();ok();}},no);
+   });
+   const live=Promise.all([changed(marker,first),changed(second,adminFirst)]);
+   await dispatch(db,wa,{op:'gap',problem:'media',message:'live-check'});
+   await live;
    const gm=sandbox.authenticatedContext('leader').firestore(),anon=sandbox.unauthenticatedContext().firestore();
    for(const collection of ['dm4Control','dm4Orders','dm4Audit','dm4Credits','dm4Slots','dm4Evidence','paymentClaims']){
      await assertFails(setDoc(doc(gm,collection,ID),{fake:true}));
      await assertFails(getDoc(doc(anon,collection,ID)));
    }
+   for(const name of ['dm4Lotteries','dm4Sales','dm4Tickets','dm4SaleAudit']){
+     await assertFails(getDoc(doc(anon,name,ID)));await assertFails(getDoc(doc(operator,name,ID)));
+   }
+   assert.equal((await db.collection('lotteries').doc(ID).get()).exists,false);
    await assertFails(updateDoc(doc(gm,'lotteries',ID),{price:100}));
    await assertFails(setDoc(doc(anon,'ticketRequests','fake'),{lotteryId:ID}));
  }finally{await sandbox.cleanup();}
+});
+test('BOA debit and CBE receipt with different IDs remain separate, unclaimed and in review',async()=>{
+ const prior=calls.length;
+ await svc.credit(collector,payment(87));
+ const b=Buffer.alloc(512,19);Buffer.from('89504e470d0a1a0a','hex').copy(b);
+ const isolated=service(db,{...deps,recognizeImage:async()=>('Reference '+reference(88)+'\nETB 2,500.00 debited')});
+ const outcome=await isolated.receive(tg,msg(88,{text:'Name: Demo Test, 0700000000',bytes:b.toString('base64')}));
+ assert.equal(outcome.state,'review');
+ const row=(await order(db,outcome.id).get()).data();
+ assert.equal(row.cents,250000);assert.equal(row.senderReference,reference(88));
+ assert.equal(row.alert,'sender_receiver_reconciliation');assert.equal(calls.length,prior);
+ await assert.rejects(dispatch(db,employee,{op:'bank-review'}));
+ const review=await dispatch(db,admin,{op:'bank-review'});
+ assert(review.senders.some(r=>r.reference===reference(88)));
+ assert(review.credits.some(r=>r.reference===reference(87)));
+ for(const ref of [reference(87),reference(88)])assert.equal((await paymentClaimRef(db,ref).get()).exists,false);
+});
+test('four independent operators, scoped corrections, optional diagnostics and additional staff',async()=>{
+ const t={uid:'user1'},support={uid:'support'},call=(a,p)=>dispatch(db,a,p,deps);
+ const waView=await call(employee,{op:'list'}),tgView=await call(t,{op:'list'});
+ assert(waView.rows.length&&waView.rows.every(r=>r.channel==='whatsapp'));
+ assert(tgView.rows.length&&tgView.rows.every(r=>r.channel==='telegram'));
+ assert.equal(waView.sources.length,1);
+ const ticket=tgView.rows.find(r=>r.ticket).ticket;
+ assert.equal((await call(t,{op:'list',search:ticket})).rows.length,1);
+ assert.equal((await call(employee,{op:'list',search:ticket})).rows.length,0);
+ assert.equal((await call(admin,{op:'history-report',search:ticket})).total,1);
+ const id=tgView.rows.find(r=>r.state==='approved'&&!r.alert).id;
+ for(const op of ['draft','proof','correct','complete'])await assert.rejects(call(employee,{op,id}));
+ assert((await call(t,{op:'draft',id})).draft.includes('Ticket'));
+ await assert.rejects(call(employee,{op:'gap',source:'imo',problem:'media',message:'demo'}));
+ const row=await svc.receive(wa,msg(92,{text:'Demo Guest'}));
+ const data=(await order(db,row.id).get()).data();
+ const fix={op:'correct',id:row.id,name:'Selam Guest',phone:'0700000001',at:data.updatedAt.toMillis(),note:'test only'};
+ await assert.rejects(call(t,fix));await call(employee,fix);
+ assert.equal((await order(db,row.id).get()).data().names[0],fix.name);
+ assert.equal((await control(db).get()).data().devices.length,4);
+ await control(db).update({support:support.uid});
+ await assert.rejects(call(support,{op:'diagnostics'}));
+ await assert.rejects(call(employee,{op:'grant-support',minutes:15,reason:'test only'}));
+ await call(admin,{op:'grant-support',minutes:15,reason:'test only'});
+ const health=await call(support,{op:'diagnostics'});
+ assert.deepEqual(Object.keys(health.health[0]),['channel','online','at']);
+ for(const op of ['list','proof','staff','bank-review','history-report','draft'])await assert.rejects(call(support,{op,id}));
+ await call(admin,{op:'revoke-support'});await assert.rejects(call(support,{op:'diagnostics'}));
+ await call(admin,{op:'grant-support',minutes:1,reason:'test only'});
+ await control(db).update({'grant.until':Date.now()-1});await assert.rejects(call(support,{op:'diagnostics'}));
+ assert((await db.collection('dm4Audit').where('action','==','access_support').get()).size===1);
+ let extra;const tenant={createUser:async v=>{assert(v.disabled);extra=v.uid;return v;}};
+ await dispatch(db,admin,{op:'create-employee',email:'demo@example.invalid',name:'Guest Sample',channel:'imo'},{tenant});
+ assert.equal((await call({uid:extra},{op:'list'})).scope,'imo');
+ await call(admin,{op:'remove-employee',uid:extra});await assert.rejects(call({uid:extra},{op:'list'}));
+});
+test('history honors administrator, date, exact original label, claims, draw eligibility and concurrent writers',async()=>{
+ const row={name:'ሓጎስ ፈተና',phone:'+251700000003',ticket:'0000001234567890123456789',reference:'HIST-ABC',saleDate:'2026-02-28'};
+ const save=(who,...rows)=>dispatch(db,who,{op:'history-import',rows});
+ await assert.rejects(save(employee,row));
+ await assert.rejects(save(collector,row));
+ await assert.rejects(dispatch(db,employee,{op:'history-report'}));
+ await assert.rejects(save(admin,{...row,saleDate:'2026-02-30'}));
+ await assert.rejects(save(admin,{...row,reference:reference(40)}));
+ const start=(await l.get()).data();
+ const id=ID+'_1234567890123456789';
+ const result=await Promise.allSettled([save(admin,row),save(admin,{...row,reference:'OTHER'})]);
+ assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+ const one=(await db.collection('dm4Tickets').doc(id).get()).data();
+ assert.equal((await dispatch(db,admin,{op:'history-report',search:'ሓጎስ'})).total>=1,true);
+ assert.equal((await dispatch(db,admin,{op:'history-report',search:row.ticket})).rows[0].ticket,row.ticket);
+ assert.equal(one.label,row.ticket);assert.equal(one.importedBy,admin.uid);
+ assert.equal(one.drawEligible,true);assert(one.importedAt.toMillis()>0);
+ const a=(await db.collection('dm4Sales').doc(one.requestId).get()).data();
+ assert.equal(a.status,'approved');assert.equal(a.saleDate,row.saleDate);
+ const {expandApprovedTicketRows}=await import('../admin/js/ticketRows.mjs');
+ assert.equal(expandApprovedTicketRows([a]).rows[0].ticketNumber,row.ticket);
+ await assert.rejects(save(admin,{...row,ticket:'1234567890123456789',reference:''}));
+ await assert.rejects(save(admin,{...row,ticket:'79999991',reference:a.reference.toLowerCase()}));
+ await assert.rejects(save(admin,{...row,ticket:'79999991',reference:''},row));
+ assert.equal((await db.collection('dm4Tickets').doc(ID+'_79999991').get()).exists,false);
+ assert.equal((await save(admin,{...row,ticket:'79999991',reference:''},{...row,ticket:'080000000',reference:''})).imported,2);
+ const report=await dispatch(db,admin,{op:'history-report'});
+ assert.ok(report.rows.some(x=>x.ticket===row.ticket&&x.eligible&&x.by===admin.uid));
+ assert.equal((await l.get()).data().nextTicketNumber,start.nextTicketNumber+3);
+ assert.equal((await db.collection('dm4Audit').where('action','==','previously_sold').get()).size,3);
+ await l.update({status:'drawn'});
+ await assert.rejects(save(admin,{...row,ticket:'79999992',reference:''}));
+});
+
+test('administrator-only reports and gated final draw, exactly once on isolated closed register',async()=>{
+ for(const op of ['ledger','activity']){
+  await assert.rejects(dispatch(db,employee,{op}));
+  assert((await dispatch(db,admin,{op})).rows.length);
+ }
+ const p={op:'final-draw',confirm:ID};
+ await assert.rejects(dispatch(db,admin,p,{env:{}}));
+ const override={env:{DM4_DRAW_ENABLED:'true'}};
+ await assert.rejects(dispatch(db,employee,p,override));
+ await l.update({status:'closed'});
+ await control(db).update({active:false});
+ await assert.rejects(dispatch(db,admin,p,override),/reconcile/);
+ for(const d of (await db.collection('dm4Gaps').get()).docs)await d.ref.update({state:'resolved'});
+ for(const d of (await db.collection('dm4Orders').get()).docs)await d.ref.update({attention:false});
+ const outcomes=await Promise.allSettled([dispatch(db,admin,p,override),dispatch(db,admin,p,override)]);
+ assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal((await l.get()).data().status,'drawn');
+ assert.equal((await db.collection('dm4Audit').where('action','==','draw_saved').get()).size,1);
+});
+
+test('permanent private register opens once without any PC or active purchase route',async()=>{
+ const root=db.collection('commission').doc('private');
+ const local={collection:k=>root.collection(k),runTransaction:db.runTransaction.bind(db),getAll:db.getAll.bind(db)};
+ const {openRegister}=require('./dan-mart/open-register.cjs');
+ const {template,validate}=require('./dan-mart/staff.cjs');
+ const input=template();input.tenantId='private';
+ input.users.forEach((v,i)=>{v.email='staff'+i+'@example.invalid';v.displayName=v.slot});
+ const plan=validate(input);
+ const people=new Map(plan.users.map(u=>[u.uid,{...u,tenantId:input.tenantId,disabled:u.slot==='imo',emailVerified:u.slot!=='imo'}]));
+ const tenant={tenantId:input.tenantId,getUser:async uid=>people.get(uid),updateUser:async(uid,p)=>Object.assign(people.get(uid),p),revokeRefreshTokens:async()=>{}};
+ await local.collection('securityConfiguration').doc('dm4Auth').create({tenantId:'private'});
+ await local.collection('securityConfiguration').doc('adminAuth').create({tenantId:'general',publicAdminRecoveryBlocked:true});
+ assert.equal((await openRegister(local,tenant,plan,'operator')).created,false);
+ assert.equal((await openRegister(local,tenant,plan,'operator',true)).created,true);
+ await assert.rejects(openRegister(local,tenant,plan,'operator',true));
+ const [a,t,w,i]=plan.users,act=(user,p)=>dispatch(local,{uid:user.uid},p,{tenant});
+ assert.equal((await act(a,{op:'list'})).enabled,false);
+ assert.equal((await act(t,{op:'list'})).scope,'telegram');
+ assert.equal((await act(w,{op:'list'})).scope,'whatsapp');
+ assert.equal((await local.collection('lotteries').doc(ID).get()).exists,false);
+ await assert.rejects(act(a,{op:'manual',text:'Demo Guest',bytes:'fake',message:'demo'}));
+ await assert.rejects(act(t,{op:'employee-login',uid:i.uid,enable:true}));
+ await assert.rejects(act(a,{op:'employee-login',uid:a.uid,enable:false}));
+ assert((await act(a,{op:'staff'})).people[i.uid].disabled);
+ assert.equal((await act(a,{op:'employee-login',uid:i.uid,enable:true})).people[i.uid].disabled,false);
+ assert.equal((await act(a,{op:'employee-login',uid:i.uid,enable:false})).people[i.uid].disabled,true);
+ await act(a,{op:'history-import',rows:[{name:'Example Person',phone:'0700000002',ticket:'00000012',saleDate:'2025-02-02'}]});
+ assert.equal((await act(a,{op:'history-report',search:'+251700000002'})).rows[0].ticket,'00000012');
+ await assert.rejects(act(t,{op:'history-report'}));
 });

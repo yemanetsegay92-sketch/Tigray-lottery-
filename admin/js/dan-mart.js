@@ -1,20 +1,33 @@
-import {tenantId} from './firebase-admin-browser.js';
+import {identifier,remember} from './dm4-login.mjs';
+import './previous.js';
+import {getFirestore,doc,onSnapshot} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-firestore.js';
+import '../../firebase.js';
 import {getApp,initializeApp} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js';
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut,getMultiFactorResolver,
-  TotpMultiFactorGenerator,browserSessionPersistence,setPersistence} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+import {getAuth,onAuthStateChanged,sendEmailVerification,signInWithEmailAndPassword,signOut,
+  browserSessionPersistence,setPersistence} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+const policy=await fetch('/api/admin/approvals?dm4Auth=1',{cache:'no-store'}).then(r=>r.json());
+const tenantId=policy.tenantId;
+if(!policy.ok||!tenantId||!/^[a-zA-Z0-9-]{1,128}$/.test(tenantId)){
+ document.getElementById('notice').textContent='Staff login temporarily unavailable.';
+ document.getElementById('login').hidden=true;
+ throw Error('Staff login unavailable');
+}
 const auth=getAuth(initializeApp(getApp().options,'dm4-staff-'+tenantId));
 if(tenantId)auth.tenantId=tenantId;
 const $=id=>document.getElementById(id),notice=s=>$('notice').textContent=s;
-let epoch=0,page=null,resolver,proofUrl,request=crypto.randomUUID(),poll;
+let unsubscribe,subscribed,debounce,expiry,sequence=0;
+let epoch=0,page=null,proofUrl,request=crypto.randomUUID(),poll;
 const date=t=>t?new Date(t).toLocaleString():'no signal';
 function clearProof(){
   $('proof').close();$('viewer').replaceChildren();
   if(proofUrl)URL.revokeObjectURL(proofUrl);
 }
 function hide(){
-  $('work').hidden=true;clearProof();clearInterval(poll);
+  unsubscribe?.();subscribed=null;clearTimeout(debounce);clearTimeout(expiry);sequence++;
+  $('log').replaceChildren();$('health').textContent='';$('support').hidden=true;$('assignments').replaceChildren();$('management').hidden=true;
+  $('work').hidden=true;previous.reset();clearProof();clearInterval(poll);
   for(const name of ['rows','gaps','sources'])$(name).replaceChildren();
-  $('submit').reset();$('factor').reset();$('factor').hidden=true;page=null;
+  $('submit').reset();search='';$('find').value='';page=null;
 }
 async function api(payload){
   const user=auth.currentUser,n=epoch;
@@ -26,7 +39,7 @@ async function api(payload){
   if(epoch!==n||user!==auth.currentUser)throw Error('Session changed.');
   const data=await r.json();
   if(!r.ok||!data.ok){
-    if([401,403,423].includes(r.status))hide();
+    if([401,403,423].includes(r.status)){hide();$('support').hidden=!auth.currentUser;}
     throw Error(data.error||'Unavailable');
   }
   return data;
@@ -52,13 +65,32 @@ async function review(op,row){
   if(!note)return;
   await api({op,id:row.id,at:row.at,note});await refresh();
 }
-let gapPage=null,browsing=false;
+let saveName=false;
+let search="",gapPage=null,browsing=false;
 async function refresh(after,gapAfter){
-  const n=epoch,v=await api({op:'list',filter:$('filter').value,after,gapAfter});
-  if(epoch!==n)return;
+  const seq=++sequence,n=epoch,v=await api({op:'list',search,filter:$('filter').value,after,gapAfter});
+  if(epoch!==n||seq!==sequence)return;
+  if(saveName){
+    saveName=false;
+    if(!remember(auth.currentUser,v.scope,tenantId,()=>localStorage))notice('Username could not be saved. Use your staff email next time.');
+    $('rememberName').checked=false;
+  }
+
+  $('management').hidden=v.role!=='administrator';
+  for(const option of $('source').options)option.disabled=v.scope!=='admin'&&option.value!==v.scope;
+  if(v.scope!=='admin')$('source').value=v.scope;
+  if(subscribed!==v.scope){
+    unsubscribe?.();subscribed=v.scope;
+    unsubscribe=onSnapshot(doc(getFirestore(auth.app),'dm4Signals',v.scope),{includeMetadataChanges:true},snap=>{
+      $('sync').textContent=snap.metadata.fromCache?'Reconnecting · check before entry':'Live sync · '+v.scope;
+      clearTimeout(debounce);
+      debounce=setTimeout(()=>{if(!browsing&&!document.hidden)void run(refresh)();},400);
+    },()=>{$('sync').textContent='Live updates unavailable · periodic refresh only';});
+  }
   browsing=!!(after||gapAfter);
-  $('mode').textContent=v.role+' · '+(v.enabled?'Configured · server verifies every request':'Inactive');
+  $('mode').textContent=(v.scope==='admin'?'Administrator':v.scope+' operator')+' · '+(v.enabled?'Configured · server verifies every request':'Inactive');
   $('submitButton').disabled=!v.enabled;
+  previous.visible(v.role==='administrator');
   $('totals').textContent=Object.entries(v.totals).map(([label,n])=>label+' '+n).join(' · ');
   $('sources').replaceChildren();$('gaps').replaceChildren();
   for(const s of v.sources){
@@ -80,7 +112,7 @@ async function refresh(after,gapAfter){
   for(const r of v.rows){
     const row=$('rows').insertRow();
     for(const value of [date(r.at),r.channel+' · '+r.route,[...r.names,...r.phones].join(' / '),
-      [r.reference,r.amount==null?'':r.amount/100+' ETB',r.method].filter(Boolean).join(' · '),
+      [r.reference?'Sender '+r.reference:'',r.receiverReference?'CBE '+r.receiverReference:'',r.amount==null?'':r.amount/100+' ETB',r.method].filter(Boolean).join(' · '),
       [r.state,r.alert,...r.flags,...r.missing.map(m=>'missing '+m),r.ticket].filter(Boolean).join(' · ')])
       row.insertCell().textContent=value;
     const actions=row.insertCell();
@@ -95,6 +127,15 @@ async function refresh(after,gapAfter){
       }
       $('submit').scrollIntoView();
     });
+    if(r.state==='approved'&&!r.alert)button(actions,'Prepare reply',async()=>{
+      const d=await api({op:'draft',id:r.id});alert('Check '+d.channel+' · '+d.route+' before sending.\n'+d.draft);
+    });
+    if(r.state==='incomplete'&&!r.flags.length&&!r.alert)button(actions,'Correct details',async()=>{
+      const name=prompt('Correct customer name',r.names[0]||'');if(!name)return;
+      const phone=prompt('Correct phone starting with 07 or 09',r.phones[0]||'');if(!phone)return;
+      const note=prompt('Reason for correction');if(!note)return;
+      await api({op:'correct',id:r.id,at:r.at,name,phone,note});await refresh();
+    });
     if(v.role!=='administrator')continue;
     if(['unsubmitted','checked','checking'].includes(r.state))button(actions,'Resume verification',async()=>{
       await api({op:'resume',id:r.id});await refresh();
@@ -104,19 +145,17 @@ async function refresh(after,gapAfter){
   }
   page=v.after;$('more').hidden=!page;
   $('stamp').textContent='Last refresh '+date(Date.now())+(browsing?' · Refresh latest to resume live updates.':'');
-  $('work').hidden=false;
+  $('support').hidden=true;$('work').hidden=false;
 }
 $('login').onsubmit=run(async()=>{
-  try{await signInWithEmailAndPassword(auth,$('email').value,$('password').value);}
-  catch(e){
-    if(e.code!=='auth/multi-factor-auth-required')throw Error('Staff sign-in failed.');
-    resolver=getMultiFactorResolver(auth,e);$('factor').hidden=false;notice('Use your authenticator.');
+  saveName=$('rememberName').checked;
+  try{
+    const login=identifier($('email').value,tenantId,()=>localStorage);
+    await signInWithEmailAndPassword(auth,login,$('password').value);
+  }catch(e){
+    if(e.code)throw Error('Staff sign-in failed. Check the email and password.');
+    throw e;
   }finally{$('password').value='';}
-});
-$('factor').onsubmit=run(async()=>{
-  const hint=resolver.hints.find(h=>h.factorId==='totp');
-  if(!hint)throw Error('Authenticator enrollment is required.');
-  await resolver.resolveSignIn(TotpMultiFactorGenerator.assertionForSignIn(hint.uid,$('otp').value));
 });
 $('logout').onclick=run(()=>signOut(auth));
 $('gap').onsubmit=run(async()=>{
@@ -142,10 +181,64 @@ $('submit').onsubmit=run(async()=>{
 });
 $('more').onclick=run(()=>refresh(page));
 $('olderGaps').onclick=run(()=>refresh(null,gapPage));
-$('refresh').onclick=$('filter').onchange=run(()=>refresh());
+$('lookup').onsubmit=run(()=>{search=$('find').value.trim();$('filter').value='all';return refresh()});
+$('lookup').onreset=run(()=>{search='';$('find').value='';$('filter').value='attention';return refresh()});
+$('refresh').onclick=run(()=>refresh());
+$('filter').onchange=run(()=>{search='';$('find').value='';return refresh()});
 $('close').onclick=clearProof;
+let lastLog;
+async function logPage(op,after){
+ const data=await api({op,after});$('log').replaceChildren();
+ for(const row of data.rows){const d=document.createElement('p');d.textContent=row.join(' · ');$('log').append(d);}
+ if(!data.rows.length)$('log').textContent='No records yet.';
+ lastLog={op,after:data.after};$('nextLog').hidden=!data.after;
+}
+for(const op of ['ledger','activity'])$(op).onclick=run(()=>logPage(op));
+$('nextLog').onclick=run(()=>logPage(lastLog.op,lastLog.after));
+$('drawFinal').onclick=run(async()=>{
+ const confirm=prompt('This saves the final winner once. Type dan-mart-round-4 to proceed.');
+ if(confirm==='dan-mart-round-4')notice('Saved winning ticket '+(await api({op:'final-draw',confirm})).winner);
+});
+async function staff(p={op:'staff'}){
+  const v=await api(p);if(!v.people)return staff();
+  $('assignments').replaceChildren();
+  for(const [uid,ch] of Object.entries(v.assignments)){
+    const row=document.createElement('p');const person=v.people[uid];
+    row.textContent=[ch,person.email,person.disabled?'disabled':person.verified?'active':'email verification pending'].join(' · ')+' ';
+    const password=document.createElement('input');
+    if(person.disabled&&!person.verified){
+      password.type='password';password.placeholder='New staff only · 16+ characters';password.autocomplete='new-password';
+      row.append(password);
+    }
+    button(row,person.disabled?'Enable sign-in':'Disable sign-in',async()=>{
+      if(!confirm((person.disabled?'Enable':'Disable')+' sign-in for '+person.email+'?'))return;
+      const secret=password.value;password.value='';
+      await staff({op:'employee-login',uid,enable:person.disabled,...(secret?{password:secret}:{})});
+    });
+    button(row,'Remove assignment',async()=>{if(confirm('Remove access for '+uid+'?'))await staff({op:'remove-employee',uid});});
+    $('assignments').append(row);
+  }
+  $('expiry').textContent=!v.support?'No support account configured':v.until>Date.now()?'Diagnostics end '+date(v.until):'Support locked';
+}
+$('staff').onclick=run(()=>staff());
+$('revoke').onclick=run(()=>staff({op:'revoke-support'}));
+$('grant').onsubmit=run(()=>staff({op:'grant-support',reason:$('grant').elements.reason.value,minutes:Number($('grant').elements.minutes.value)}));
+$('createEmployee').onsubmit=run(async()=>{await staff({op:'create-employee',...Object.fromEntries(new FormData($('createEmployee')))});$('createEmployee').reset();});
+$('diagnose').onclick=run(async()=>{
+  const r=await api({op:'diagnostics'});$('support').hidden=false;
+  $('health').textContent=r.health.map(x=>x.channel+' · '+(x.online&&Date.now()-x.at<120000?'connected':'check connection')).join(' | ')+' · until '+date(r.until);
+  clearTimeout(expiry);expiry=setTimeout(()=>{$('health').textContent='Access expired';},Math.max(0,r.until-Date.now()));
+});
+$('emailCheck').onclick=run(async()=>{
+  await sendEmailVerification(auth.currentUser);await signOut(auth);
+  notice('Verification sent. Open the email, then sign in again.');
+});
+const previous=window.previousSales(api);
 await setPersistence(auth,browserSessionPersistence);
 onAuthStateChanged(auth,user=>{
   epoch++;hide();$('logout').hidden=!user;$('login').hidden=!!user;notice(user?'':'Sign in with your assigned staff account.');
-  if(user){void run(refresh)();poll=setInterval(()=>{if(!document.hidden&&!browsing)void run(refresh)();},30000);}
+  if(!user){saveName=false;$('email').value='';}
+  $('emailCheck').hidden=!user||user.emailVerified;
+  if(user&&!user.emailVerified){notice('Verify your staff email before opening the inbox.');return;}
+  if(user){$('support').hidden=false;void run(refresh)();poll=setInterval(()=>{if(!document.hidden&&!browsing)void run(refresh)();},30000);}
 });

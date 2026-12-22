@@ -1,3 +1,5 @@
+> Archived RC2 test results. For new installations use STATIONS.md and the release 3 ZIP.
+
 # Dan Mart Round 4 | Installation decision
 
 **December 22, 2026 · RC2 installation candidate · live purchases blocked**

@@ -295,7 +295,7 @@ async function renderAll(){
   if($('findPaymentResult'))$('findPaymentResult').innerHTML='';
   if($('findPhoneResult'))$('findPhoneResult').innerHTML='';
   $('lotteryName').textContent='· '+lot.name;
-  $('lotteryInfo').innerHTML=`<span class="meta-pill"><b>${esc(lot.name)}</b></span><span class="meta-pill">Status: ${esc(lot.status)}</span><span class="meta-pill">Price: ${Number(lot.price||0)} Birr</span><span class="meta-pill">Sequence: ${esc(lot.min)} – ${esc(lot.max)}</span>`;
+  $('lotteryInfo').innerHTML=`<span class="meta-pill"><b>${esc(lot.name)}</b></span><span class="meta-pill">Status: ${esc(lot.status)}</span><span class="meta-pill">Price: ${Number(lot.price||0)} Birr</span><span class="meta-pill">${lot.id==='dan-mart-round-4'?'Random unique tickets · expandable':`Sequence: ${esc(lot.min)} – ${esc(lot.max)}`}</span>`;
 
   const currentLot=lot.id, selected=lotteryView;
   const requests=collection(db,'ticketRequests');

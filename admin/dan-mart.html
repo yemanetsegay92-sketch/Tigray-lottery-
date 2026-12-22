@@ -4,16 +4,26 @@
 <link rel="stylesheet" href="/admin/admin.css">
 <style>body{padding:2vw;max-width:1400px;margin:auto;font:16px/1.5 system-ui;color:#173244;background:#f4f7f9}main,section,form{margin:14px auto;padding:16px;background:white;border-radius:10px}input,select,button{padding:9px;margin:5px;font:inherit;width:auto}button{cursor:pointer}td,th{padding:9px;text-align:left;border-bottom:1px solid #dae1e4}table{width:100%}section{overflow:auto}#notice{font-weight:bold;color:#8f4200}[hidden]{display:none!important}img{max-width:95%;max-height:70vh}</style>
 <script type="module" src="/admin/js/dan-mart.js"></script></head>
-<body><h1>Dan Mart Round 4</h1><p>Staff inbox &nbsp;·&nbsp; 2,500 ETB per ticket &nbsp;·&nbsp; 000001–100000</p>
-<p id="notice" role="status">Sign in with your assigned staff account.</p>
-<form id="login"><input id="email" type="email" autocomplete="username" placeholder="Staff email" required>
+<body><h1>Dan Mart Round 4</h1><p>Staff inbox &nbsp;·&nbsp; 2,500 ETB per ticket &nbsp;·&nbsp; Random unique numbers · expandable</p>
+<p id="notice" role="status">Use your Dan Mart email and password.</p>
+<form id="login"><input id="email" type="text" autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="Username or staff email" required>
 <input id="password" type="password" autocomplete="current-password" placeholder="Password" required>
-<button>Sign in</button></form>
-<form id="factor" hidden><input id="otp" inputmode="numeric" placeholder="Authenticator code" autocomplete="one-time-code" pattern="[0-9]{6}" required><button>Verify</button></form>
-<button id="logout" hidden>Sign out</button>
+<button>Sign in</button><br><label><input id="rememberName" type="checkbox"> Remember username on this PC (saves staff email only)</label></form>
+
+<button id="emailCheck" hidden>Send verification email</button><button id="logout" hidden>Sign out</button>
+<section id="support" hidden><h2>Technical support</h2><button id="diagnose">Check connection health</button><p id="health"></p></section>
 <main id="work" hidden>
 <h2 id="mode"></h2><p id="totals"></p>
-<div id="sources"></div>
+<details id="management" hidden><summary>Employees and temporary support</summary>
+<button id="ledger">Payment ledger</button><button id="activity">Activity log</button><button id="nextLog" hidden>Next 100</button>
+<button id="drawFinal">Final draw · requires closed sales and server authorization</button><div id="log"></div>
+<button id="staff">Load assignments</button><div id="assignments"></div>
+<form id="createEmployee"><input name="name" placeholder="Employee name" required><input name="email" type="email" placeholder="Work email" required>
+<select name="channel"><option>telegram</option><option>whatsapp</option><option>imo</option></select><button>Create disabled employee</button></form>
+<p>Leave the password blank for preconfigured accounts. For a new employee, set a unique password before enabling sign-in. Unverified staff can only request email verification.</p>
+<form id="grant"><input name="reason" required minlength="5" placeholder="Support reason"><input name="minutes" type="number" min="1" max="60" value="15" required><button>Grant diagnostics access</button></form>
+<button id="revoke">Revoke support</button><p id="expiry"></p></details>
+<p id="sync"></p><div id="sources"></div><section id="previous" hidden></section>
 <p>Unread indicators and offline periods identify possible gaps. Reconcile them with the original conversation before closing a gap.</p>
 <h3>Unread and missed conversations</h3>
 <div id="gaps" aria-live="polite"></div>
@@ -26,7 +36,7 @@
 <input id="phone" type="tel" placeholder="Ethiopian mobile" required>
 <input id="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" required>
 <button id="submitButton" disabled>Submit for verification</button><button type="reset">Clear</button></form></details>
-<section><select id="filter"><option value="attention">Needs attention</option><option>all</option><option>incomplete</option><option>unsubmitted</option><option>checking</option><option>checked</option><option>review</option><option>approved</option><option>rejected</option></select>
+<section><form id="lookup"><label>Find a request <input id="find" maxlength="180" placeholder="Name, phone, reference or ticket"></label><button>Search</button><button type="reset">Show latest</button></form><select id="filter"><option value="attention">Needs attention</option><option>all</option><option>incomplete</option><option>unsubmitted</option><option>checking</option><option>checked</option><option>review</option><option>approved</option><option>rejected</option></select>
 <button id="refresh">Refresh latest</button><span id="stamp"></span>
 <table><thead><tr><th>Updated</th><th>Channel / thread</th><th>Customer</th><th>Evidence</th><th>State</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
 <button id="more" hidden>Older requests</button></section></main>

@@ -942,6 +942,11 @@ async function handleAutoCbeWorker(req,res,body={}){
 }
 
 module.exports = async (req, res) => {
+  if(req.method==='GET' && req.query?.dm4Auth==='1'){
+    res.setHeader('Cache-Control','no-store');
+    try{return res.status(200).json({ok:true,tenantId:await require('../../lib/dan-mart/auth.cjs').staffTenant(adminDb())});}
+    catch{return res.status(503).json({ok:false,error:'Staff login unavailable.'});}
+  }
   if(req.method==='GET' && String(req.query?.adminAuth || '')==='1'){
     res.setHeader('Cache-Control','no-store');
     try{return res.status(200).json({ok:true,tenantId:await adminTenantId(adminDb())});}

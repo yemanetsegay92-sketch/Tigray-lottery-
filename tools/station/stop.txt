@@ -1,0 +1,12 @@
+ if(action==='stop'){
+   if(!await running(key)){console.log('Station already stopped or not this Windows user.');return;}
+   const post=async(m,token='')=>{
+     const r=await fetch(base+'/api',{method:'POST',headers:{'Content-Type':'application/json',Origin:base,'X-Yoas-Session':token},body:JSON.stringify(m),redirect:'error',signal:AbortSignal.timeout(5000)});
+     assert(r.ok,'Work in progress. Wait for the queue to finish and retry Stop.');return r.json();
+   };
+   const {session}=await post({op:'open',ticket:ticket(key)});
+   const state=await post({op:'state'},session);
+   assert(!state.counts.queued,'Wait for queued work to finish.');
+   assert((await post({op:'shutdown',mode:state.mode},session)).closing);
+   console.log('Local worker stopped. Close stale dashboard tabs. Chrome collector Watch is independent.');return;
+ }

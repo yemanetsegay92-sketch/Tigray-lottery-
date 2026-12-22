@@ -52,9 +52,9 @@ function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294
 const now=Date.now(),cutoff=now-86400000;
 const channels=['collector','telegram','whatsapp','imo','manual'];
 const keys=channels.map(()=>generateKeyPairSync('ed25519'));
-const devices=keys.map(({publicKey},i)=>({id:'pc'+(i+1),enabled:true,routes:i<4?{[channels[i]]:key(i)}:{},
+const devices=keys.slice(0,4).map(({publicKey},i)=>({id:'pc'+(i+1),enabled:true,routes:i<4?{[channels[i]]:key(i)}:{},
  publicKey:publicKey.export({type:'spki',format:'der'}).toString('base64')}));
-const cfg={devices,administrator:'demo-admin',employees:Array.from({length:8},(_,i)=>'demo-user'+i),
+const cfg={devices,assignments:Object.fromEntries(Array.from({length:8},(_,i)=>['demo-user'+i,channels[1+i%3]])),administrator:'demo-admin',employees:Array.from({length:8},(_,i)=>'demo-user'+i),
  active:true,installationAccepted:true,verifiedAtMs:cutoff-1000,startMs:cutoff,verifiedBinding:binding(devices[0])};
 const env={VERCEL_ENV:'production',LOTTERY_CBE_AUTO_APPROVAL_ENABLED:'true',CHECK_ET_API_KEY:'fixture',
  LOTTERY_CBE_AUTO_APPROVAL_START_AT:new Date(cutoff).toISOString(),LOTTERY_CBE_AUTO_APPROVAL_CRON_SECRET:'x'.repeat(40),
@@ -83,7 +83,7 @@ async function main(){
  sql.exec('BEGIN');
  for(let i=1;i<=100000;i++)create.run(i,key('synthetic',i),'07'+String(i).padStart(8,'0'));
  sql.exec('COMMIT');
- const l=db.collection('lotteries').doc(ID);
+ const l=db.collection('dm4Lotteries').doc(ID);
  tx.create(control(db),cfg);tx.create(l,{...spec(),status:'active'});
  tx.create(activationRef(db,ID),{enabled:true,account:ACCOUNT.number,holderKey:ACCOUNT.holderName,version:1});
  // Time compression. 20% evening burst in a 15-minute window. Ten percent
@@ -134,7 +134,7 @@ async function main(){
  }
  const elapsed=performance.now()-begin;
  times.sort((a,b)=>a-b);const percentile=q=>Number(times[Math.floor(times.length*q)].toFixed(2));
- const inventory=sql.prepare("SELECT count(*) n,count(distinct json_extract(data,'$.number')) uniqueN FROM docs WHERE c='tickets'").get();
+ const inventory=sql.prepare("SELECT count(*) n,count(distinct json_extract(data,'$.number')) uniqueN FROM docs WHERE c='dm4Tickets'").get();
  const claims=sql.prepare("SELECT count(*) n FROM docs WHERE c='paymentClaims'").get().n;
  assert.equal(inventory.n,8200);assert.equal(inventory.n,inventory.uniqueN);assert.equal(claims,inventory.n);
  assert.equal(getData(l).nextTicketNumber,8201);assert.equal(provider,1800);

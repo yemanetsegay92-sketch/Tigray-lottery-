@@ -76,7 +76,7 @@ module.exports=async({db,env,keys,cfg,deps,collectorPath})=>{
    providerAmountCheck:'match',receiverAccountStatus:'exact_match'};
  };
  try{
-  const before=(await db.collection('tickets').get()).size;
+  const before=(await db.collection('dm4Tickets').get()).size;
   for(const p of payloads)await send(1,p);
   for(const p of payloads.slice(-6))await send(1,p);
   for(const e of events.filter(e=>e.state==='completed'))await send(0,e);
@@ -93,6 +93,6 @@ module.exports=async({db,env,keys,cfg,deps,collectorPath})=>{
   const duplicate=await send(2,{op:'message',route:key('wa-new'),message:'wa-1',sentMs:Date.now(),
     bytes:pdf(ft,2500).toString('base64'),text:'Demo Guest, 0700000000',stable:true});
   assert.equal(duplicate.state,'review');
-  assert.equal((await db.collection('tickets').get()).size,before+2);
+  assert.equal((await db.collection('dm4Tickets').get()).size,before+2);
  }finally{deps.verify=original;}
 };

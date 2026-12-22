@@ -174,7 +174,7 @@ function start(){
   if(mode==='--enroll'){console.log('Station public key',pair.publicKey);return;}
   const config=JSON.parse(fs.readFileSync(path.join(root,'station.json'),'utf8').replace(/^\uFEFF/,''));
   requireTrue(config.lotteryId===ID&&config.authorized===true&&config.publicKey===pair.publicKey&&
-    /^pc[1-5]$/.test(config.id)&&Object.keys(config.routes).every(ch=>/^[a-f0-9]{64}$/.test(config.routes[ch])));
+    /^pc[1-4]$/.test(config.id)&&Object.keys(config.routes).length===1&&Object.hasOwn(config.routes,{pc1:'collector',pc2:'telegram',pc3:'whatsapp',pc4:'imo'}[config.id])&&Object.keys(config.routes).every(ch=>/^[a-f0-9]{64}$/.test(config.routes[ch])));
   const q=outbox(checkpoint(path.join(root,'spool'),pair.seed),config,pair);
   const codes={};
   const warn=()=>console.error('Delivery paused. Check enrollment, connection and the shared inbox. Pending',q.count());

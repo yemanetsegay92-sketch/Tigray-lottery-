@@ -10,34 +10,37 @@ const {plan}=require('./dan-mart/prepare.cjs');
 const {sign,outbox,receiver,telegram,keys}=require('./dan-mart/relay.cjs');
 const {checkpoint}=require('./yoas-desktop/app/store.cjs');
 const {telegramEnv}=require('../lib/dan-mart/telegram.cjs');
-const pairs=Array.from({length:5},()=>crypto.generateKeyPairSync('ed25519'));
-const input={administrator:'staff9',employees:Array.from({length:8},(_,i)=>'staff'+i),
+const pairs=Array.from({length:4},()=>crypto.generateKeyPairSync('ed25519'));
+const input={administrator:'staff9',employees:Array.from({length:3},(_,i)=>'staff'+i),
  devices:pairs.map(({publicKey},i)=>({id:'pc'+(i+1),publicKey:publicKey.export({format:'der',type:'spki'}).toString('base64'),
-   routes:i===0?{telegram:key(1),whatsapp:key(2),imo:key(3)}:i===1?{collector:key(4)}:{},
+   routes:{[['collector','telegram','whatsapp','imo'][i]]:key(i+1)},
    extensions:{whatsapp:'a'.repeat(32),imo:'a'.repeat(32),collector:'b'.repeat(32)}}))};
-test('installation produces five disabled stations, exactly nine seats, private controls and no activation',()=>{
+test('installation produces four disabled stations, four accounts, private controls and no activation',()=>{
  const installation=plan(input),c=installation.records['dm4Control/'+ID];
  assert.equal(c.active,false);assert.equal(c.verifiedAtMs,null);
  assert.ok(installation.stations.every(s=>s.authorized===false));
- assert.deepEqual(installation.records['lotteries/'+ID],spec());
+ assert.deepEqual(installation.records['dm4Lotteries/'+ID],spec());
  assert.throws(()=>plan({...input,employees:[...input.employees,'extra']}));
- assert.throws(()=>plan({...input,administrator:input.employees[3]}));
- assert.throws(()=>plan({...input,devices:input.devices.slice(0,4)}));
+ assert.throws(()=>plan({...input,administrator:input.employees[2]}));
+ assert.throws(()=>plan({...input,devices:input.devices.slice(0,3)}));
  assert.throws(()=>plan({...input,devices:[input.devices[0],...input.devices.slice(0,4)]}));
 });
-test('complete 100,000-position draw is a permutation, including endpoints and exhaustion',async()=>{
- const slots=new Map(),used=new Set(),db={collection:()=>({doc:id=>id})};
- const tx={get:id=>({data:()=>slots.get(id)}),set:(k,v)=>slots.set(k,v),delete:k=>slots.delete(k)};
- for(let i=1;i<=SIZE;i++){
+test('expandable allocation excludes old numbers and continues beyond 100,000',async()=>{
+ const used=new Set(['1','2']),db={collection:()=>({doc:id=>id})};
+ const tx={get:id=>({exists:used.has(id.split('_').at(-1))})};
+ for(let i=3;i<=100005;i++){
    const draw=await choose(tx,db,{nextTicketNumber:i});
-   assert.ok(draw.number>0&&draw.number<=SIZE&&!used.has(draw.number));
-   draw.apply();used.add(draw.number);
+   assert.ok(draw.number>0&&!used.has(String(draw.number)));
+   used.add(String(draw.number));
  }
- assert.equal(used.size,SIZE);assert.ok(used.has(1)&&used.has(100000));assert.equal(slots.size,0);
- await assert.rejects(choose(tx,db,{nextTicketNumber:SIZE+1}),/inventory/);
+ assert.equal(used.size,100005);
+ let index=0;
+ const forced=await choose(tx,db,{nextTicketNumber:100006},n=>index++<2?0:n-1);
+ assert.ok(forced.number>100000);
+ await assert.rejects(choose(tx,db,{nextTicketNumber:0}),/inventory/);
 });
 test('station pairing, origin, signed event and channel binding. Broken disk prevents Telegram ACK',async()=>{
- const station=input.devices[0],c=plan(input).records['dm4Control/'+ID];c.devices[0].enabled=true;
+ const station=input.devices[3],c=plan(input).records['dm4Control/'+ID];c.devices[3].enabled=true;
  const origin='chrome-extension://'+station.extensions.imo;
  const meta={channel:'imo',instance:'demo',binding:'abc'};
  const codes={imo:'test'},events=[];
@@ -48,7 +51,7 @@ test('station pairing, origin, signed event and channel binding. Broken disk pre
  const m={...meta,op:'event',token,route:key(5),part:{id:key(6),sentMs:Date.now(),text:'Demo Guest',stable:false}};
  assert.throws(()=>accept(origin,{...m,channel:'whatsapp'}));
  accept(origin,m);assert.equal(events.at(-1).p.stable,false);
- const packet=sign(pairs[0],station.id,{channel:'imo',account:station.routes.imo,...events.at(-1).p});
+ const packet=sign(pairs[3],station.id,{channel:'imo',account:station.routes.imo,...events.at(-1).p});
  assert.equal(deviceActor(c,packet).channel,'imo');
  assert.throws(()=>deviceActor(c,{...packet,payload:{...packet.payload,text:'Changed'}}));
  let ack=false;
@@ -67,15 +70,15 @@ test('station pairing, origin, signed event and channel binding. Broken disk pre
 test('interrupted signed relay resumes encrypted outbox, preserves identity, and refuses changed account',async()=>{
  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'dm4-queue-'));
  try{
-  const seed=crypto.randomBytes(32).toString('base64url'),station=input.devices[0];
-  const first=outbox(checkpoint(folder,seed),station,pairs[0],async()=>{throw Error('offline');});
+  const seed=crypto.randomBytes(32).toString('base64url'),station=input.devices[1];
+  const first=outbox(checkpoint(folder,seed),station,pairs[1],async()=>{throw Error('offline');});
   first.enqueue('telegram',{message:'fictional-123',op:'message',text:'Demo Guest'});
   await assert.rejects(first.flush());
   const disk=checkpoint(folder,seed);
   assert.equal(fs.readFileSync(disk.file).includes('Demo Guest'),false);
-  await assert.rejects(outbox(disk,{...station,routes:{telegram:key(0)}},pairs[0],async()=>{}).flush());
+  await assert.rejects(outbox(disk,{...station,routes:{telegram:key(0)}},pairs[1],async()=>{}).flush());
   const replay=[];
-  const second=outbox(disk,station,pairs[0],async packet=>replay.push(packet.payload.message));
+  const second=outbox(disk,station,pairs[1],async packet=>replay.push(packet.payload.message));
   await second.flush();assert.deepEqual(replay,['fictional-123']);assert.equal(second.count(),0);
  }finally{fs.rmSync(folder,{recursive:true,force:true});}
 });
@@ -112,7 +115,7 @@ test('no shared Telegram pairing key, legacy chat, or cross-lottery delivery',()
 });
 test('fictional PNG goes through actual local OCR and extracts a single FT and 2500 ETB',async()=>{
  const svg='<svg width="1300" height="420"><rect width="100%" height="100%" fill="white"/>'+
-  '<g font-family="DejaVu Sans" font-size="48" fill="black"><text x="42" y="90">FICTIONAL TEST ONLY</text>'+
+  '<g font-family="Arial" font-size="48" fill="black"><text x="42" y="90">FICTIONAL TEST ONLY</text>'+
   '<text x="42" y="190">Reference FT26316BDP1Q</text><text x="42" y="290">Amount: ETB 2500.00</text></g></svg>';
  const png=await require('sharp')(Buffer.from(svg)).png().toBuffer();
  const row=await part({uid:'staff1'},{bytes:png.toString('base64')},{env:{LOTTERY_CBE_RECEIPT_OCR_ENABLED:'true'},

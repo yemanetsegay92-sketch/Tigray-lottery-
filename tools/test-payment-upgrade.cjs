@@ -43,9 +43,9 @@ for(const [page,role,other] of [['general','generalAdmin','lottery.html'],['lott
  });
 }
 test('real local Tesseract reads JPG, PNG and WebP without remote OCR or provider calls',async()=>{
- const sharp=require('sharp');const svg=Buffer.from('<svg width="1200" height="240"><rect width="100%" height="100%" fill="white"/><text x="40" y="130" font-family="DejaVu Sans" font-size="50" fill="black">Reference FT263194G9Q5</text></svg>');
+ const sharp=require('sharp');const receipt=fs.readFileSync(require.resolve('../tests/yoas/reference-ft.png')); // Fixed pixels across OS font sets.
  for(const [format,mime] of [['png','image/png'],['jpeg','image/jpeg'],['webp','image/webp']]){
-  const buffer=await sharp(svg)[format]().toBuffer();const result=await extract({buffer,mime,bank:'cbe'});assert.equal(result.reference,'FT263194G9Q5');
+  const buffer=await sharp(receipt)[format]().toBuffer();const result=await extract({buffer,mime,bank:'cbe'});assert.equal(result.reference,'FT263194G9Q5');
  }
 });
 test('real scanned PDF runs local OCR end to end',async()=>{

@@ -19,7 +19,7 @@ function configure(mode,root,folder,station){
   }
   if(mode!=='Enable')throw Error('Invalid startup option');
   const config=JSON.parse(fs.readFileSync(station,'utf8').replace(/^\uFEFF/,''));
-  if(config.authorized!==true||config.lotteryId!=='dan-mart-round-4'||!/^pc[1-5]$/.test(config.id))
+  if(config.authorized!==true||config.lotteryId!=='dan-mart-round-4'||!/^pc[1-4]$/.test(config.id))
     throw Error('Station not authorized');
   if(!exists)fs.writeFileSync(entry,payload,{flag:'wx',flush:true});
   return 'Enabled at Windows sign-in for this user. Pair each authorized tab after startup.';

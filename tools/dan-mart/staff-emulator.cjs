@@ -15,17 +15,17 @@ async function test(){
   const t=template();t.tenantId=tenant.tenantId;
   t.users.forEach((u,i)=>{u.email='fixture-'+i+'@example.invalid';u.displayName='Fictional '+i;});
   const plan=validate(t);
-  assert.equal(new Set([...seats(plan).employees,seats(plan).administrator]).size,9);
+  assert.equal(new Set([...seats(plan).employees,seats(plan).administrator]).size,4);
   assert.throws(()=>validate({...t,users:t.users.slice(1)}));
   assert.throws(()=>validate({...t,users:t.users.map(u=>({...u,email:t.users[0].email}))}));
-  assert.deepEqual(await stage(auth,plan),{created:9,disabled:9});
+  assert.deepEqual(await stage(auth,plan),{created:4,disabled:4});
   assert.equal((await stage(auth,plan)).created,0);
-  assert.equal((await verify(auth,plan)).missing.length,9);
+  assert.equal((await verify(auth,plan)).missing.length,4);
   const accounts=await auth.listUsers();
-  assert.equal(accounts.users.length,9);assert.ok(accounts.users.every(x=>x.disabled&&!x.customClaims));
+  assert.equal(accounts.users.length,4);assert.ok(accounts.users.every(x=>x.disabled&&!x.customClaims));
   await assert.rejects(stage(auth,{...plan,tenantId:'other'}));
   await assert.rejects(stage(auth,validate(t)),/mismatch/);
-  console.log('PASS nine disabled tenant identities, collision guard, TOTP readiness hold, idempotent replay');
+  console.log('PASS four disabled tenant identities, collision guard, TOTP readiness hold, idempotent replay');
  }finally{await deleteApp(app);}
 }
 test().catch(e=>{console.error(e.message);process.exitCode=1;});

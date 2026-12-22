@@ -1,0 +1,16 @@
+const historyPanel=window.previousSales(async ({op,...params})=>{
+  const response=await api(op,params);
+  if(response.invalid)throw Error(response.invalid.replaceAll('_',' '));
+  return response;
+});
+$('adminAccess').onsubmit=async e=>{
+  e.preventDefault();
+  const code=$('accessCode').value.trim();$('accessCode').value='';
+  try{
+    await api('history-login',{code});show('Local administrator unlocked for ten minutes.');await refresh();
+  }catch{show('Check your local administrator code. After five attempts wait one minute.');}
+};
+$('adminLock').onclick=async()=>{
+  historyPanel.reset();try{await api('history-lock');await refresh();show('Administrator locked.');}
+  catch{show('Close this tab to end the session.');}
+};

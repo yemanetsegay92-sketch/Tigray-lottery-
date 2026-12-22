@@ -38,6 +38,18 @@ service cloud.firestore {
          request.auth.token.get('firebase', {}).get('sign_in_second_factor', null) == 'totp') :
         authTenant() == null);
     }
+    // Revision only. All customer data still goes through the authenticated API.
+    match /dm4Signals/{channel} {
+      function roster4(){return get(/databases/$(database)/documents/dm4Control/dan-mart-round-4).data;}
+      function dm4Policy(){return /databases/$(database)/documents/securityConfiguration/dm4Auth;}
+      allow get: if signed() && exists(adminPolicy()) && exists(dm4Policy()) &&
+        authTenant() is string && authTenant() != get(adminPolicy()).data.tenantId &&
+        authTenant() == get(dm4Policy()).data.tenantId &&
+        request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'password' &&
+        request.auth.token.auth_time * 1000 > request.time.toMillis() - 28800000 &&
+        (roster4().administrator == request.auth.uid ||
+         (request.auth.uid in roster4().employees && roster4().assignments[request.auth.uid] == channel));
+    }
     function isGeneral(){ return adminIdentity() && profile().role == 'generalAdmin'; }
     function isLotteryAdmin(){ return adminIdentity() && profile().role == 'lotteryAdmin'; }
     function customerRecoveryAllowsAccess(){

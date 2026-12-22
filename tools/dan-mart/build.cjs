@@ -71,7 +71,7 @@ function build(){
   write('Check.cmd',run+'"runtime\\node.exe" dan-mart\\startup.cjs Check\r\npause\r\n');
   for(const name of ['Enable','Disable'])
     write(name+'-startup.cmd',run+'"runtime\\node.exe" dan-mart\\startup.cjs '+name+'\r\npause\r\n');
-  for(let i=1;i<=5;i++)write('stations/pc'+i+'.txt','PC '+i+' of 5. Enroll here. Copy only the matching authorized pc'+i+'.json to the local station.json location. No private key is shared.\r\n');
+  for(let i=1;i<=4;i++)write('stations/pc'+i+'.txt','PC '+i+' of 4. Enroll here. Copy only the matching authorized pc'+i+'.json to the local station.json location. No private key is shared.\r\n');
   for(const [name,option] of [['Enroll','--enroll'],['Start','--run'],['Telegram-enroll','--telegram-enroll']])
     write(name+'.cmd',run+'"runtime\\node.exe" dan-mart\\relay.cjs '+option+'\r\npause\r\n');
   const entries=fs.readdirSync(folder,{recursive:true}).filter(n=>fs.statSync(path.join(folder,n)).isFile());
