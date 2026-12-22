@@ -13,6 +13,15 @@
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }
       ]
+    },
+    {
+      "source": "/admin/dm4-invitation(\\.html)?",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Content-Security-Policy", "value": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }
+      ]
     }
   ],
   "functions": {
@@ -27,6 +36,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/dm4-invitation": false,
       "codex/dm4-payment-settings": false,
       "codex/dm4-manager-commissioning": false,
       "codex/dm4-internal-credits": false,
