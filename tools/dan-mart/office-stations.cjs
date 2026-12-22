@@ -4,20 +4,22 @@ const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:pat
 const {ID,ACCOUNT,stations,sha,control,roster,audit,insist,key}=require('../../lib/dan-mart/policy.cjs');
 const {staffTenant}=require('../../lib/dan-mart/auth.cjs');
 const linkRef=db=>db.doc('dm4Commission/'+ID);
-function keys(input){
- const devices=Object.entries(stations).map(([id,ch])=>{
-  const {publicKey,extension}=input[id];
+function station(id,{publicKey,extension}){
+  const ch=stations[id];
   const k=crypto.createPublicKey({key:Buffer.from(publicKey,'base64'),type:'spki',format:'der'});
   insist(k.asymmetricKeyType==='ed25519'&&k.export({type:'spki',format:'der'}).toString('base64')===publicKey,'bad_station_key');
   insist(ch==='telegram'?extension==='':/^[a-p]{32}$/.test(extension),'wrong_extension');
   return {id,publicKey,routes:{[ch]:key('office',id,publicKey)},enabled:true,extensions:extension?{[ch]:extension}:{}};
- });
+}
+function keys(input){
+ const devices=Object.keys(stations).map(id=>station(id,input[id]));
  insist(/^[a-f0-9]{64}$/.test(input.pc2.digest),'bad_telegram_digest');
  return devices;
 }
-async function stage(db,by,input){
+async function stage(db,by,input,guard){
  const devices=keys(input),tenantId=await staffTenant(db);
  return db.runTransaction(async tx=>{
+  if(guard)await guard(tx);
   const [ctl,lot,pub,act,link]=await tx.getAll(control(db),db.doc('dm4Lotteries/'+ID),db.doc('lotteries/'+ID),db.doc('autoApprovalActivations/'+ID),linkRef(db));
   const c=ctl.data(),l=lot.data(),a=l?.paymentAccounts?.[0];
   insist(c?.staffOnly&&c.tenantId===tenantId&&!c.active&&!c.installationAccepted&&!act.exists&&!pub.exists&&
@@ -38,9 +40,10 @@ async function stage(db,by,input){
   return devices;
  });
 }
-async function challenge(db,by){
+async function challenge(db,by,guard){
  const code=crypto.randomBytes(16).toString('hex');
  await db.runTransaction(async tx=>{
+  if(guard)await guard(tx);
   const [ctl,link]=await tx.getAll(control(db),linkRef(db));
   insist(link.exists&&!link.data().pin&&ctl.data()?.active===false&&ctl.data().devices.length===4,'check_stations_or_existing_link');
   tx.update(link.ref,{challenge:sha(code),until:Date.now()+600000});
@@ -73,4 +76,4 @@ async function office(db,by,mode,ask){
   console.log('DM4_TELEGRAM_OWNER_ID',link.owner,'\nDM4_TELEGRAM_CONNECTION_SHA256',link.pin,'\nDM4_TELEGRAM_DEVICE_SHA256',link.digest);
  }
 }
-module.exports={stage,challenge,office};
+module.exports={station,stage,challenge,office};

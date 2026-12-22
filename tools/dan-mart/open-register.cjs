@@ -1,9 +1,9 @@
 'use strict';
-// Trusted release operator only. No public setup or activation endpoint.
+// Trusted installer or transaction-guarded manager. No public registration.
 const {ID,spec,ACCOUNT,control,roster,insist,audit}=require('../../lib/dan-mart/policy.cjs');
 const {staffTenant}=require('../../lib/dan-mart/auth.cjs');
 const {validate,seats,verify}=require('./staff.cjs');
-async function openRegister(db,tenant,input,by,commit=false){
+async function openRegister(db,tenant,input,by,commit=false,guard){
  const plan=validate(input);
  insist(plan.users.length===1&&input.users.every(u=>u.uid)&&plan.tenantId===await staffTenant(db)&&
    typeof by==='string'&&by.length>=3&&ACCOUNT.number,'private_setup_invalid');
@@ -24,7 +24,8 @@ async function openRegister(db,tenant,input,by,commit=false){
     insist((await tx.get(db.collection(name).limit(1))).empty,'existing_register',409);
   }
   if(commit===true){
-    tx.create(ctl,cfg);tx.create(lot,spec());
+    if(guard)await guard(tx);
+    tx.create(ctl,guard?{...cfg,managed:true}:cfg);tx.create(lot,spec());
     audit(tx,db,{uid:by},'register_opened_sales_locked',ID,{assignments:cfg.assignments,administrator:cfg.administrator});
   }
   return {created:commit===true,...ready,purchases:false};

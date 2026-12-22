@@ -35,10 +35,10 @@ const url='https://www.tigraylottery.com/admin/dan-mart';
 const login='[InternetShortcut]\r\nURL='+url+'\r\n';
 put('Dan Mart Login.url',login);stage('Login.url',login);
 put('Previously Sold Tickets.csv','\uFEFFname,phone,ticket,reference,saleDate\r\n');
-copy('ONSITE.html',path.join(here,'onsite.html'));copy('START HERE.html',path.join(here,'office.html'));copy('Staff Guide.md',path.join(here,'OPERATIONS.md'));
+copy('START HERE.html',path.join(here,'guide.html'));put('General Manager.url','[InternetShortcut]\r\nURL=https://www.tigraylottery.com/admin/general\r\n');
 const cmd='@echo off\r\nsetlocal\r\ncd /d "%~dp0" || exit /b 1\r\n';
 const check='"runtime\\node.exe" dan-mart\\check.cjs || (pause & exit /b 1)\r\n';
-for(const [name,op] of Object.entries({Start:'relay.cjs --run',Stop:'relay.cjs --stop',Enroll:'relay.cjs --enroll','Telegram-enroll':'relay.cjs --telegram-enroll','Enable-startup':'startup.cjs Enable','Disable-startup':'startup.cjs Disable',Check:'startup.cjs Check'})){
+for(const [name,op] of Object.entries({Pair:'relay.cjs --pair',Start:'relay.cjs --run',Stop:'relay.cjs --stop',Enroll:'relay.cjs --enroll','Telegram-enroll':'relay.cjs --telegram-enroll','Enable-startup':'startup.cjs Enable','Disable-startup':'startup.cjs Disable',Check:'startup.cjs Check'})){
  stage(name+'.cmd',cmd+check+'"runtime\\node.exe" --no-warnings dan-mart\\'+op+'\r\nif errorlevel 1 echo Action unavailable. Check enrollment and authorization.\r\npause\r\n');
 }
 const list=dir=>fs.readdirSync(dir,{recursive:true}).filter(n=>fs.statSync(path.join(dir,n)).isFile()).sort().map(n=>{
@@ -47,6 +47,6 @@ const list=dir=>fs.readdirSync(dir,{recursive:true}).filter(n=>fs.statSync(path.
  return hash(b)+'  '+n.replaceAll('\\','/');
 }).join('\n');
 stage('SHA256SUMS.txt',list(app));
-put('Install.cmd',cmd+'cd Station || exit /b 1\r\n'+check+'set "dst=%LOCALAPPDATA%\\DanMart4\\Station"\r\nif exist "%dst%" (echo Existing installation preserved. Check the installed version before updating. & pause & exit /b 1)\r\nrobocopy . "%dst%" /E /R:1 /W:1 /XJ >nul\r\nif errorlevel 8 (echo Copy failed & pause & exit /b 1)\r\ncd /d "%dst%" || exit /b 1\r\n'+check+'powershell.exe -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; $d=Join-Path ([Environment]::GetFolderPath(\'Desktop\')) \'Dan Mart Round 4\'; [void][IO.Directory]::CreateDirectory($d); foreach($name in @(\'Login.url\',\'Check.cmd\',\'Enroll.cmd\',\'Telegram-enroll.cmd\',\'Start.cmd\',\'Stop.cmd\',\'Enable-startup.cmd\',\'Disable-startup.cmd\')){ $l=$s.CreateShortcut((Join-Path $d ($name.Split(\'.\')[0]+\'.lnk\'))); $l.TargetPath=Join-Path $env:dst $name; $l.WorkingDirectory=$env:dst; $l.Save() }"\r\nif errorlevel 1 (echo Desktop shortcuts unavailable. Open the installed folder below.)\r\necho Installed in "%dst%". No account has been connected.\r\npause\r\n');
-require('node:child_process').execFileSync(process.execPath,[path.join(here,'build-office.cjs'),dest]);
+put('Install.cmd',cmd+'cd Station || exit /b 1\r\n'+check+'set "dst=%LOCALAPPDATA%\\DanMart4\\Station"\r\nif exist "%dst%" (echo Existing installation preserved. Check the installed version before updating. & pause & exit /b 1)\r\nrobocopy . "%dst%" /E /R:1 /W:1 /XJ >nul\r\nif errorlevel 8 (echo Copy failed & pause & exit /b 1)\r\ncd /d "%dst%" || exit /b 1\r\n'+check+'powershell.exe -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; $d=Join-Path ([Environment]::GetFolderPath(\'Desktop\')) \'Dan Mart Round 4\'; [void][IO.Directory]::CreateDirectory($d); foreach($name in @(\'Pair.cmd\',\'Login.url\',\'Check.cmd\',\'Enroll.cmd\',\'Telegram-enroll.cmd\',\'Start.cmd\',\'Stop.cmd\',\'Enable-startup.cmd\',\'Disable-startup.cmd\')){ $l=$s.CreateShortcut((Join-Path $d ($name.Split(\'.\')[0]+\'.lnk\'))); $l.TargetPath=Join-Path $env:dst $name; $l.WorkingDirectory=$env:dst; $l.Save() }"\r\nif errorlevel 1 (echo Desktop shortcuts unavailable. Open the installed folder below.)\r\necho Installed in "%dst%". No account has been connected.\r\npause\r\n');
+
 const sums=list(dest);put('USB-SHA256.txt',sums);console.log('Verified file list',sums.split('\n').length,hash(sums));

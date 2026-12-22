@@ -32,7 +32,7 @@ $('addCreatePaymentAccount')?.addEventListener('click',addCreatePaymentAccount);
 // Workspace navigation: render one panel at a time and load expensive data only when selected.
 const generalPanels=Array.from(document.querySelectorAll('.admin-wrap > section'));
 const generalGroups={overview:[0,1],lotteries:[4],create:[3],admins:[5,8],draw:[6],
- reports:[7,9],verify:[2],settings:[10,11],wallet:[12]};
+ reports:[7,9],verify:[2],settings:[10,11],wallet:[12],dm4:[generalPanels.indexOf($('dm4'))]};
 let generalView='overview';
 function showGeneralView(view){
  generalView=generalGroups[view]?view:'overview';
@@ -51,6 +51,7 @@ async function openGeneralView(view){
   if(generalView==='draw')setupDraw();
   if(generalView==='settings')await loadContactSettings();
   if(generalView==='create')renderCreatePaymentAccountsEditor();
+  if(generalView==='dm4')await (await import('./commission.mjs')).open(auth);
   if(generalView==='wallet')await loadWalletFinance();
  }catch(e){$('message').innerHTML='<div class="error">'+esc(e.message||'Could not load this section.')+'</div>';}
 }
