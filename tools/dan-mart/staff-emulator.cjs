@@ -12,7 +12,7 @@ async function test(){
   const manager=getAuth(app).tenantManager();
   const tenant=await manager.createTenant({displayName:'DM4Demo',emailSignInConfig:{enabled:true,passwordRequired:true}});
   const auth=manager.authForTenant(tenant.tenantId);
-  const t=template();t.tenantId=tenant.tenantId;
+  const t=template(false,true);t.tenantId=tenant.tenantId;
   t.users.forEach((u,i)=>{u.email='fixture-'+i+'@example.invalid';u.displayName='Fictional '+i;});
   const plan=validate(t);
   assert.equal(new Set([...seats(plan).employees,seats(plan).administrator]).size,4);
@@ -25,7 +25,7 @@ async function test(){
   assert.equal(accounts.users.length,4);assert.ok(accounts.users.every(x=>x.disabled&&!x.customClaims));
   await assert.rejects(stage(auth,{...plan,tenantId:'other'}));
   await assert.rejects(stage(auth,validate(t)),/mismatch/);
-  console.log('PASS four disabled tenant identities, collision guard, TOTP readiness hold, idempotent replay');
+  console.log('PASS four disabled tenant identities, collision guard, email readiness hold, idempotent replay');
  }finally{await deleteApp(app);}
 }
 test().catch(e=>{console.error(e.message);process.exitCode=1;});

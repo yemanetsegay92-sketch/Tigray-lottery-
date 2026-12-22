@@ -165,7 +165,12 @@ async function telegram(call,queue){
 function start(){
   const root=path.join(process.env.LOCALAPPDATA,'YOAS-Dan-Mart-4');
   const mode=process.argv[2];
-  requireTrue(['--enroll','--run','--telegram-enroll'].includes(mode));
+  requireTrue(['--enroll','--run','--telegram-enroll','--stop'].includes(mode));
+  const stop=path.join(root,'stop.request');
+  if(mode==='--stop'){
+    if(fs.existsSync(root))fs.writeFileSync(stop,String(Date.now()));
+    console.log('Stop requested for this Windows user. The online dashboard stays available.');return;
+  }
   if(mode==='--telegram-enroll'){
     // A separate credential for the dedicated mailbox. Report its digest only.
     console.log('Telegram pairing SHA-256',digest(device(path.join(root,'telegram'),true)));return;
@@ -179,6 +184,12 @@ function start(){
   const codes={};
   const warn=()=>console.error('Delivery paused. Check enrollment, connection and the shared inbox. Pending',q.count());
   const run=()=>{
+    const started=Date.now();
+    setInterval(()=>{
+      if(fs.existsSync(stop)&&Number(fs.readFileSync(stop,'utf8'))>=started){
+        console.log('Relay stopped. Pending records remain encrypted for the next start.');process.exit(0);
+      }
+    },500);
     for(const ch of Object.keys(config.routes)){
       if(ch==='telegram'){
         const call=channel(device(path.join(root,'telegram'),false));

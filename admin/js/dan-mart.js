@@ -27,7 +27,7 @@ function hide(){
   $('log').replaceChildren();$('health').textContent='';$('support').hidden=true;$('assignments').replaceChildren();$('management').hidden=true;
   $('work').hidden=true;previous.reset();clearProof();clearInterval(poll);
   for(const name of ['rows','gaps','sources'])$(name).replaceChildren();
-  $('submit').reset();search='';$('find').value='';page=null;
+  $('createEmployee').reset();$('submit').reset();search='';$('find').value='';page=null;
 }
 async function api(payload){
   const user=auth.currentUser,n=epoch;
@@ -200,30 +200,51 @@ $('drawFinal').onclick=run(async()=>{
  if(confirm==='dan-mart-round-4')notice('Saved winning ticket '+(await api({op:'final-draw',confirm})).winner);
 });
 async function staff(p={op:'staff'}){
-  const v=await api(p);if(!v.people)return staff();
-  $('assignments').replaceChildren();
+  const v=await api(p);
+  if(!v.people)return staff();
+  const box=$('assignments');box.replaceChildren();
+  if(!Object.keys(v.assignments).length)box.textContent='No employees yet. Create the first operator below.';
   for(const [uid,ch] of Object.entries(v.assignments)){
-    const row=document.createElement('p');const person=v.people[uid];
-    row.textContent=[ch,person.email,person.disabled?'disabled':person.verified?'active':'email verification pending'].join(' · ')+' ';
-    const password=document.createElement('input');
-    if(person.disabled&&!person.verified){
-      password.type='password';password.placeholder='New staff only · 16+ characters';password.autocomplete='new-password';
-      row.append(password);
-    }
-    button(row,person.disabled?'Enable sign-in':'Disable sign-in',async()=>{
-      if(!confirm((person.disabled?'Enable':'Disable')+' sign-in for '+person.email+'?'))return;
-      const secret=password.value;password.value='';
-      await staff({op:'employee-login',uid,enable:person.disabled,...(secret?{password:secret}:{})});
+    const person=v.people[uid],row=document.createElement('fieldset');
+    const label=document.createElement('legend');
+    label.textContent=[person.name,ch,person.disabled?'Disabled':person.verified?'Active':'Email verification pending'].join(' · ');
+    row.append(label);
+    const field=(type,value,title)=>{
+      const el=document.createElement('input');el.type=type;el.value=value;el.placeholder=title;
+      el.setAttribute('aria-label',title);el.autocomplete=type==='password'?'new-password':'off';
+      row.append(el);return el;
+    };
+    const name=field('text',person.name,'Employee name'),email=field('email',person.email,'Employee email');
+    const role=$('createEmployee').elements.channel.cloneNode(true);role.value=ch;role.setAttribute('aria-label','Assigned channel');row.append(role);
+    const pw=field('password','','New password for reset or email change');
+    const take=()=>{const password=pw.value;pw.value='';if(password.length<16)throw Error('Use at least 16 characters.');return password};
+    button(row,'Save changes',async()=>{
+      const changed=email.value.trim().toLowerCase()!==person.email.toLowerCase();
+      if(confirm('Update '+person.email+' and end current sessions?'))await staff({op:'edit-employee',uid,name:name.value,email:email.value,channel:role.value,...(changed?{password:take()}:{})});
     });
-    button(row,'Remove assignment',async()=>{if(confirm('Remove access for '+uid+'?'))await staff({op:'remove-employee',uid});});
-    $('assignments').append(row);
+    button(row,'Reset password',async()=>{
+      if(confirm('Reset the password and revoke sessions for '+person.email+'?'))await staff({op:'reset-password',uid,password:take()});
+    });
+    button(row,person.disabled?'Reactivate':'Disable',async()=>{
+      if(confirm((person.disabled?'Reactivate ':'Disable ')+person.email+'?'))await staff({op:'employee-login',uid,enable:person.disabled});
+    });
+    const history=document.createElement('div');let after;
+    button(row,'Activity history',()=>show(null));
+    const more=document.createElement('button');more.textContent='Older activity';more.hidden=true;
+    more.onclick=run(()=>show(after));
+    async function show(cursor){
+      const r=await api({op:'employee-history',uid,after:cursor});history.replaceChildren();
+      for(const item of r.rows){const line=document.createElement('p');line.textContent=item.join(' · ');history.append(line)}
+      after=r.after;more.hidden=!after;
+    }
+    row.append(history,more);box.append(row);
   }
   $('expiry').textContent=!v.support?'No support account configured':v.until>Date.now()?'Diagnostics end '+date(v.until):'Support locked';
 }
 $('staff').onclick=run(()=>staff());
 $('revoke').onclick=run(()=>staff({op:'revoke-support'}));
 $('grant').onsubmit=run(()=>staff({op:'grant-support',reason:$('grant').elements.reason.value,minutes:Number($('grant').elements.minutes.value)}));
-$('createEmployee').onsubmit=run(async()=>{await staff({op:'create-employee',...Object.fromEntries(new FormData($('createEmployee')))});$('createEmployee').reset();});
+$('createEmployee').onsubmit=run(async()=>{const f=$('createEmployee'),values=Object.fromEntries(new FormData(f));f.elements.password.value='';await staff({op:'create-employee',...values});f.reset();});
 $('diagnose').onclick=run(async()=>{
   const r=await api({op:'diagnostics'});$('support').hidden=false;
   $('health').textContent=r.health.map(x=>x.channel+' · '+(x.online&&Date.now()-x.at<120000?'connected':'check connection')).join(' | ')+' · until '+date(r.until);

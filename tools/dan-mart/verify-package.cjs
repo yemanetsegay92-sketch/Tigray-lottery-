@@ -110,14 +110,16 @@ test('staff dashboard displays gaps and an incomplete order, employee has no adm
    const url=new URL(r.request().url());
    const respond=body=>r.fulfill({body,contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'}});
    if(url.pathname==='/admin/dan-mart')return r.fulfill({contentType:'text/html',body:fs.readFileSync(path.join(root,'admin/dan-mart.html'),'utf8')});
-   if(url.pathname==='/admin/js/dan-mart.js')return respond(fs.readFileSync(path.join(root,url.pathname),'utf8'));
+   if(['/admin/js/dan-mart.js','/admin/js/previous.js','/admin/js/dm4-login.mjs'].includes(url.pathname))return respond(fs.readFileSync(path.join(root,url.pathname),'utf8'));
    if(url.pathname==='/admin/admin.css')return r.fulfill({contentType:'text/css',body:fs.readFileSync(path.join(root,url.pathname),'utf8')});
-   if(url.pathname.endsWith('firebase-admin-browser.js'))return respond("export const tenantId='fake';");
+   if(url.pathname==='/firebase.js')return respond('');
+   if(url.pathname.endsWith('firebase-firestore.js'))return respond("export const getFirestore=()=>({}),doc=()=>({}),onSnapshot=()=>()=>{};");
    if(url.pathname.endsWith('firebase-app.js'))return respond("export const getApp=()=>({options:{}}), initializeApp=()=>({});");
-   if(url.pathname.endsWith('firebase-auth.js'))return respond("const currentUser={getIdToken:async()=>'fake'}; export const getAuth=()=>({currentUser}),onAuthStateChanged=(a,f)=>f(currentUser),setPersistence=async()=>{},signInWithEmailAndPassword=0,signOut=0,getMultiFactorResolver=0,TotpMultiFactorGenerator=0,browserSessionPersistence=0;");
+   if(url.pathname.endsWith('firebase-auth.js'))return respond("const currentUser={emailVerified:true,getIdToken:async()=>'fake'}; export const getAuth=()=>({currentUser}),onAuthStateChanged=(a,f)=>f(currentUser),setPersistence=async()=>{},signInWithEmailAndPassword=0,signOut=0,sendEmailVerification=0,browserSessionPersistence=0;");
    if(url.pathname==='/api/admin/approvals'){
+     if(url.searchParams.get('dm4Auth'))return r.fulfill({json:{ok:true,tenantId:'fake'}});
      requests.push(r.request().postDataJSON());
-     return r.fulfill({json:{ok:true,enabled:false,role:'employee',sources:[],totals:{incomplete:1},
+     return r.fulfill({json:{ok:true,enabled:false,role:'employee',scope:'telegram',sources:[],totals:{incomplete:1},
        gaps:[{channel:'imo',problem:'gap',at:Date.now()}],rows:[{at:Date.now(),channel:'telegram',route:'abc',names:['Demo Guest'],
         phones:[],flags:[],missing:['phone'],state:'incomplete',amount:null}]}});
    }
@@ -126,9 +128,10 @@ test('staff dashboard displays gaps and an incomplete order, employee has no adm
  await page.goto('https://fixture.invalid/admin/dan-mart');
  await page.locator('#rows tr').waitFor({timeout:5000});
  assert.match(await page.locator('#rows').innerText(),/missing phone/);
+ assert.equal(await page.locator('#management').isVisible(),false);
  assert.match(await page.locator('#gaps').innerText(),/imo/);
- assert.deepEqual(await page.locator('#rows button').allTextContents(),['Complete']);
- await page.locator('#rows button').click();
+ assert.deepEqual(await page.locator('#rows button').allTextContents(),['Complete','Correct details']);
+ await page.locator('#rows button').first().click();
  assert.equal(await page.locator('#person').isDisabled(),true);
  assert.equal(await page.locator('#phone').isDisabled(),false);
  assert.equal(await page.locator('#file').isDisabled(),true);

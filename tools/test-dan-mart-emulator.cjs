@@ -358,10 +358,7 @@ test('four independent operators, scoped corrections, optional diagnostics and a
  await call(admin,{op:'grant-support',minutes:1,reason:'test only'});
  await control(db).update({'grant.until':Date.now()-1});await assert.rejects(call(support,{op:'diagnostics'}));
  assert((await db.collection('dm4Audit').where('action','==','access_support').get()).size===1);
- let extra;const tenant={createUser:async v=>{assert(v.disabled);extra=v.uid;return v;}};
- await dispatch(db,admin,{op:'create-employee',email:'demo@example.invalid',name:'Guest Sample',channel:'imo'},{tenant});
- assert.equal((await call({uid:extra},{op:'list'})).scope,'imo');
- await call(admin,{op:'remove-employee',uid:extra});await assert.rejects(call({uid:extra},{op:'list'}));
+ await assert.rejects(call(t,{op:'create-employee',channel:'telegram'}));
 });
 test('history honors administrator, date, exact original label, claims, draw eligibility and concurrent writers',async()=>{
  const row={name:'ሓጎስ ፈተና',phone:'+251700000003',ticket:'0000001234567890123456789',reference:'HIST-ABC',saleDate:'2026-02-28'};
@@ -432,17 +429,36 @@ test('permanent private register opens once without any PC or active purchase ro
  assert.equal((await openRegister(local,tenant,plan,'operator')).created,false);
  assert.equal((await openRegister(local,tenant,plan,'operator',true)).created,true);
  await assert.rejects(openRegister(local,tenant,plan,'operator',true));
- const [a,t,w,i]=plan.users,act=(user,p)=>dispatch(local,{uid:user.uid},p,{tenant});
+ const [a]=plan.users,act=(user,p)=>dispatch(local,{uid:user.uid},p,{tenant});
  assert.equal((await act(a,{op:'list'})).enabled,false);
+ assert.deepEqual((await act(a,{op:'staff'})).assignments,{});
+ const created=[];tenant.createUser=async u=>{created.push(u);people.set(u.uid,{...u,tenantId:'private'});return u};
+ const make=(channel,index)=>({op:'create-employee',name:'Person '+index,email:'work'+index+'@example.invalid',password:'Example-only-word-'+index,channel});
+ for(const [idx,ch] of ['telegram','whatsapp','imo','telegram'].entries())await act(a,make(ch,idx));
+ const [t,w,i,x]=created;
+ await assert.rejects(act(a,make('administrator',5)));
+ await assert.rejects(act(a,{...make('imo',6),password:'short'}));
  assert.equal((await act(t,{op:'list'})).scope,'telegram');
+ for(const op of ['staff','create-employee','edit-employee','employee-login','employee-history','reset-password']){
+    await assert.rejects(act(t,{...make('imo',7),op,uid:x.uid}));
+ }
+ await act(a,{...make('imo',8),op:'edit-employee',uid:x.uid});
+ assert.equal((await act(x,{op:'list'})).scope,'imo');
+ assert.equal(people.get(x.uid).email,'work8@example.invalid');
+ await act(a,{op:'reset-password',uid:x.uid,password:'replacement-secret-123'});
+ assert.equal(people.get(x.uid).password,'replacement-secret-123');
+ const history=await act(a,{op:'employee-history',uid:x.uid});
+ assert.ok(history.rows.length>=6);assert(!JSON.stringify(history).includes('secret'));
+ await assert.rejects(act(a,{op:'employee-login',uid:'outsider',enable:true}));
  assert.equal((await act(w,{op:'list'})).scope,'whatsapp');
  assert.equal((await local.collection('lotteries').doc(ID).get()).exists,false);
  await assert.rejects(act(a,{op:'manual',text:'Demo Guest',bytes:'fake',message:'demo'}));
  await assert.rejects(act(t,{op:'employee-login',uid:i.uid,enable:true}));
  await assert.rejects(act(a,{op:'employee-login',uid:a.uid,enable:false}));
+ await act(a,{op:'employee-login',uid:i.uid,enable:false});
  assert((await act(a,{op:'staff'})).people[i.uid].disabled);
- assert.equal((await act(a,{op:'employee-login',uid:i.uid,enable:true})).people[i.uid].disabled,false);
- assert.equal((await act(a,{op:'employee-login',uid:i.uid,enable:false})).people[i.uid].disabled,true);
+ await act(a,{op:'employee-login',uid:i.uid,enable:true});assert.equal(people.get(i.uid).disabled,false);
+ await act(a,{op:'employee-login',uid:i.uid,enable:false});assert.equal(people.get(i.uid).disabled,true);
  await act(a,{op:'history-import',rows:[{name:'Example Person',phone:'0700000002',ticket:'00000012',saleDate:'2025-02-02'}]});
  assert.equal((await act(a,{op:'history-report',search:'+251700000002'})).rows[0].ticket,'00000012');
  await assert.rejects(act(t,{op:'history-report'}));

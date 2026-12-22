@@ -5,7 +5,7 @@ const {staffTenant}=require('../../lib/dan-mart/auth.cjs');
 const {validate,seats,verify}=require('./staff.cjs');
 async function openRegister(db,tenant,input,by,commit=false){
  const plan=validate(input);
- insist(plan.users.length===4&&input.users.every(u=>u.uid)&&plan.tenantId===await staffTenant(db)&&
+ insist(plan.users.length===1&&input.users.every(u=>u.uid)&&plan.tenantId===await staffTenant(db)&&
    typeof by==='string'&&by.length>=3&&ACCOUNT.number,'private_setup_invalid');
  const ready=await verify(tenant,plan);
  insist(ready.ready.includes('administrator'),'admin_not_verified');

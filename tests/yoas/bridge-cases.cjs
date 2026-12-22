@@ -30,7 +30,10 @@ function pdf(ref,amount,extra=''){
   return Buffer.from(data+index+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+data.length+'\n%%EOF\n');
 }
 // Stable fictional source avoids platform-dependent SVG font substitution.
-async function png(){return require('node:fs').readFileSync(require.resolve('./fictional-30.png'));}
+async function png(ref='FT263194G9Q5'){
+  assert.ok(['FT263194G9Q5','FT263194G9Q6'].includes(ref));
+  return require('node:fs').readFileSync(require.resolve(ref.endsWith('6')?'./fictional-30-q6.png':'./fictional-30.png'));
+}
 async function run(t,{db,http,call,incoming,fixtureMedia,until,next}){
   const lab=await openLab(db,http);t.after(()=>lab.close());
   const {bridge,counts}=lab;

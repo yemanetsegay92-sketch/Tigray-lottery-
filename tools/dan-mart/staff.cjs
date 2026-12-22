@@ -4,13 +4,13 @@
 const fs=require('node:fs'),path=require('node:path'),{randomUUID}=require('node:crypto');
 const ID='dan-mart-round-4';
 const slots=['administrator','telegram','whatsapp','imo'];
-const template=(support=false)=>({lotteryId:ID,tenantId:'',users:(support?[...slots,'support']:slots).map(slot=>({slot,email:'',displayName:''}))});
+const template=(support=false,full=false)=>({lotteryId:ID,tenantId:'',users:(support?[...slots,'support']:full?slots:['administrator']).map(slot=>({slot,email:'',displayName:''}))});
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 function validate(input){
   check(input.lotteryId===ID&&/^[a-zA-Z0-9-]{1,128}$/.test(input.tenantId||''),'Wrong target');
-  check(Array.isArray(input.users)&&[4,5].includes(input.users.length),'Four operational accounts and optional support');
+  check(Array.isArray(input.users)&&[1,4,5].includes(input.users.length),'Start with the administrator');
   const emails=new Set(),ids=new Set();
-  const users=(input.users.length===5?[...slots,'support']:slots).map(slot=>{
+  const users=(input.users.length===5?[...slots,'support']:input.users.length===1?['administrator']:slots).map(slot=>{
     const entry=input.users.find(u=>u.slot===slot);
     check(entry&&Object.keys(entry).every(k=>['email','slot','displayName','uid'].includes(k)),'Seat or field not allowed');
     const email=String(entry.email).trim().toLowerCase(),displayName=String(entry.displayName||'').trim();
@@ -64,11 +64,11 @@ function writePrivate(file,value){
  fs.writeFileSync(path.join(dir,file),JSON.stringify(value,null,2),{flag:'wx',mode:0o600});
 }
 if(require.main===module){
- if(process.argv[2]==='--template')writePrivate('staff-input.json',template(process.argv.includes('--support')));
+ if(process.argv[2]==='--template')writePrivate('client-admin.json',template());
  else if(process.argv[2]==='--prepare'){
-  const file=path.resolve(process.env.LOCALAPPDATA,'YOAS-Dan-Mart-4','private-plan','staff-input.json');
+  const file=path.resolve(process.env.LOCALAPPDATA,'YOAS-Dan-Mart-4','private-plan','client-admin.json');
   const plan=validate(JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')));
-  writePrivate('disabled-staff-plan.json',plan);writePrivate('seats.json',seats(plan));
+  check(plan.users.length===1,'Administrator only');writePrivate('client-admin-plan.json',plan);
   console.log('Prepared assigned staff. No remote accounts created.');
  }else throw Error('Use --template or --prepare');
 }

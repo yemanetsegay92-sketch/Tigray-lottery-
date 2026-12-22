@@ -13,11 +13,11 @@ Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The ge
 
 ### First use
 
-1. Use the assigned full email alias and its separate password. The owner can retrieve the current credentials locally in Downloads using Dan Mart - Private sign-in. Keep that viewer on the owner's Windows account. Transfer only the intended employee's credentials through a private password manager. Do not transfer the backup, the password viewer or the operator's browser profile.
-2. Remember username saves the email on the current browser only. Leave it off on shared PCs. Sign out before changing users. The API requires a fresh password session after eight hours.
-3. Admin opens Employees and temporary support and selects Load assignments. Check the email and channel. Enable sign-in for the intended operator. For the preconfigured WhatsApp and imo accounts leave the optional password blank to retain their separate generated passwords. For a new employee create a disabled assignment first and provide a unique password of 16 or more characters when enabling it.
-4. An operator whose address is unverified signs in and selects Send verification email. The mailbox owner opens the correct verification link privately. The operator signs in again. Verification is required once. No authenticator is required for this private tenant. All initial aliases share the owner's Gmail mailbox. Transfer control to client-owned addresses before giving the client exclusive account administration.
-5. Confirm the operator sees only the assigned channel. Use Disable sign-in immediately if a password is exposed. Remove a former operator's assignment after appointing a replacement. Never share an administrator session.
+1. The authorized installer provisions only the Dan Mart administrator, using a client-controlled address. No personal accounts, test aliases or permanent support logins are assigned. Sign in with the verified work email and individual password. No authenticator is required. Never enter credentials on the general administrator page.
+2. Remember username saves the email in this browser. Leave it off on shared PCs. Sign out before changing users. Sessions require a fresh password after eight hours.
+3. Under Employee management, enter a name, a unique work email, a channel and a 16–100 character password. Select Create employee. Share the password privately with that person only. Repeat for additional operators. There is no requirement to fill all roles before first use.
+4. Each employee signs in, selects Send verification email, verifies their own mailbox and signs in again. No records are available before verification.
+5. Load assignments to edit name, email or role, reset a password, disable or reactivate an employee or view activity. A changed email needs a new password and fresh verification. Keep old accounts disabled when staff leave. Never share the administrator login. The owner can request temporary support separately.
 
 ### Register and reports
 

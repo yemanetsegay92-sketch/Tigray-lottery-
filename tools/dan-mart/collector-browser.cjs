@@ -12,7 +12,7 @@ async function until(fn,why){
  throw Error(why);
 }
 async function exercise(extension,reference,account){
- assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.2');
+ assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.4');
  const route='/web/conversations/DM4-SYNTHETIC',url='https://messages.google.com'+route;
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'dm4-browser-'));
  const ctx=await chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,

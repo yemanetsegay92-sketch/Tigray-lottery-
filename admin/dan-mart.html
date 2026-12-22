@@ -14,13 +14,13 @@
 <section id="support" hidden><h2>Technical support</h2><button id="diagnose">Check connection health</button><p id="health"></p></section>
 <main id="work" hidden>
 <h2 id="mode"></h2><p id="totals"></p>
-<details id="management" hidden><summary>Employees and temporary support</summary>
+<details id="management" hidden><summary>Employee management and temporary support</summary>
 <button id="ledger">Payment ledger</button><button id="activity">Activity log</button><button id="nextLog" hidden>Next 100</button>
 <button id="drawFinal">Final draw · requires closed sales and server authorization</button><div id="log"></div>
 <button id="staff">Load assignments</button><div id="assignments"></div>
 <form id="createEmployee"><input name="name" placeholder="Employee name" required><input name="email" type="email" placeholder="Work email" required>
-<select name="channel"><option>telegram</option><option>whatsapp</option><option>imo</option></select><button>Create disabled employee</button></form>
-<p>Leave the password blank for preconfigured accounts. For a new employee, set a unique password before enabling sign-in. Unverified staff can only request email verification.</p>
+<select name="channel"><option>telegram</option><option>whatsapp</option><option>imo</option></select><input type="password" name="password" autocomplete="new-password" required minlength="16" maxlength="100" placeholder="Password · 16+ characters"><button>Create employee</button></form>
+<p>Use a separate work email for each employee. New employees verify their own address at first sign-in. Changing an email requires a new password and fresh verification.</p>
 <form id="grant"><input name="reason" required minlength="5" placeholder="Support reason"><input name="minutes" type="number" min="1" max="60" value="15" required><button>Grant diagnostics access</button></form>
 <button id="revoke">Revoke support</button><p id="expiry"></p></details>
 <p id="sync"></p><div id="sources"></div><section id="previous" hidden></section>
