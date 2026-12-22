@@ -16,6 +16,7 @@
 <main id="work" hidden>
 <h2 id="mode"></h2><p id="totals"></p>
 <details id="management" hidden><summary>Workstations and administration</summary>
+<button id="acceptOffice" hidden>Accept verified installation and start sales</button><button id="pauseOffice" hidden>Pause sales</button>
 <button id="ledger">Payment ledger</button><button id="activity">Activity log</button><button id="nextLog" hidden>Next 100</button>
 <button id="drawFinal">Final draw · requires closed sales and server authorization</button><div id="log"></div>
 <button id="staff">Refresh workstations</button><div id="assignments"></div>
@@ -40,4 +41,20 @@
 <table><thead><tr><th>Updated</th><th>Channel / thread</th><th>Customer</th><th>Evidence</th><th>State</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table>
 <button id="more" hidden>Older requests</button></section></main>
 <dialog id="proof"><button id="close">Close</button><div id="viewer"></div></dialog>
+<dialog id="bank"><form id="bankForm" autocomplete="off">
+<h2>Verify an incoming CBE credit</h2><p id="bankCustomer"></p>
+<p>Open the receiving bank record privately. Check the original receipt and the payer link. Never rely on amount or date alone.</p>
+<label>Sender reference from original receipt <input name="senderReference" maxlength="32"></label><br>
+<label>Incoming CBE reference <input name="receiverReference" required maxlength="32"></label>
+<button type="button" id="matchCredit">Find credit</button><p id="bankMessage" role="status"></p>
+<fieldset id="bankDetails" disabled hidden><legend>Confirm from the bank record</legend>
+<label>Receiving account <input name="account" inputmode="numeric" required pattern="[0-9]{13}"></label>
+<label>Account holder <input name="holder" required></label><br>
+<label>ETB received <input type="number" step="0.01" name="amount" required></label>
+<label>Credit time in Ethiopia <input type="datetime-local" step="1" name="paid" required></label><br>
+<label>Why this credit belongs to this request<br><textarea required minlength="12" maxlength="400" rows="3" cols="45" name="note"></textarea></label>
+<p>Omit PINs, balances and account numbers from the reason.</p>
+<label><input type="checkbox" required name="confirmed">I independently verified the settled credit, recipient, payer and transaction link in Dan Mart’s bank records.</label>
+<p><button id="bankApprove">Approve and assign one ticket</button></p></fieldset>
+<button type="button" id="closeBank">Cancel</button></form></dialog>
 </body></html>

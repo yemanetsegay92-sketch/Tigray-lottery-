@@ -81,8 +81,8 @@ async function main(){
    finally{if(secret)console.log()}
  };
  console.log('DAN MART ROUND 4 | '+projectId+' | installer '+by);
- const mode=ask('Type TEST for a read-only check or SETUP for the first administrator');
- stop(['TEST','SETUP'].includes(mode),'Cancelled.');
+ const mode=ask('Type TEST, SETUP, STATIONS, TELEGRAM or ROUTING');
+ stop(['TEST','SETUP','STATIONS','TELEGRAM','ROUTING'].includes(mode),'Cancelled.');
  const token=g('auth','print-access-token','--account='+by,'--project='+projectId);
  const perms=['firebaseauth.users.create','firebaseauth.users.update','firebaseauth.users.get','identitytoolkit.tenants.get','datastore.entities.create','datastore.entities.update','datastore.entities.get','datastore.entities.list','datastore.databases.get'];const s=await fetch('https://cloudresourcemanager.googleapis.com/v1/projects/'+projectId+':testIamPermissions',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({permissions:perms})});const access=(await s.json()).permissions||[];
  stop(s.ok&&perms.every(p=>access.includes(p)),'Missing Cloud project permissions. Use the authorized installer account.');
@@ -95,7 +95,7 @@ async function main(){
  stop(crypto.createHash('sha256').update(account).digest('hex')==='b2c9f57a912a4e49a54317ee9fa888a8b329ef2ffb42fad85db3f5361a6be788','Receiver mismatch. No account created.');
  process.env.DM4_CBE_ACCOUNT=account;
  const {db,manager}=cloud(token);
- try{await setup({db,manager,by,file:path.join(os.homedir(),'.dan-mart-first-admin.json'),ask})}
+ try{if(mode!=='SETUP')return await require('./office-stations.cjs').office(db,by,mode,ask);await setup({db,manager,by,file:path.join(os.homedir(),'.dan-mart-first-admin.json'),ask})}
  finally{await db.terminate()}
 }
 if(require.main===module)main().catch(e=>{console.error(e.office||'Setup stopped. Check project permissions, connection and inputs. Resume with the same account. '+String(e.safeCode||e.code||'').replace(/[^a-z0-9_/-]/gi,'').slice(0,48));process.exitCode=1});

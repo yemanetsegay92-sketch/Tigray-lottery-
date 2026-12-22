@@ -2,7 +2,7 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),zlib=require('zlib'),assert=require('assert/strict');
 const root=path.resolve(__dirname,'../..');
 process.chdir(root);
-require('./commission-admin.cjs');
+require('./commission-admin.cjs');require('./office-stations.cjs');
 const files={};
 for(const f of Object.keys(require.cache)){
  const n=path.relative(root,f).replaceAll('\\','/');
