@@ -23,6 +23,7 @@ function clearProof(){
   if(proofUrl)URL.revokeObjectURL(proofUrl);
 }
 function hide(){
+  if($('bank').open)$('bank').close();
   unsubscribe?.();subscribed=null;clearTimeout(debounce);clearTimeout(expiry);sequence++;
   $('log').replaceChildren();$('health').textContent='';$('support').hidden=true;$('assignments').replaceChildren();$('management').hidden=true;
   $('work').hidden=true;previous.reset();clearProof();clearInterval(poll);
@@ -84,6 +85,46 @@ async function inspect(id){
   else el.src=proofUrl;
   $('viewer').append(el);$('proof').showModal();
 }
+let selectedBank,matchedBank;
+const bankForm=$('bankForm'),bankFields=bankForm.elements;
+function resetCredit(){
+ matchedBank=null;$('bankDetails').disabled=true;$('bankDetails').hidden=true;$('bankMessage').textContent='';
+ bankFields.confirmed.checked=false;
+}
+function openBank(r){
+ bankForm.reset();resetCredit();
+ selectedBank={id:r.id,at:r.at};
+ $('bankCustomer').textContent=[r.channel,r.route,...r.names,...r.phones,r.alert,...r.flags].join(' · ');
+ bankFields.senderReference.value=r.reference||'';
+ $('bank').showModal();
+}
+$('bank').onclose=()=>{selectedBank=null;resetCredit();bankForm.reset();$('bankCustomer').textContent=''};
+$('closeBank').onclick=()=>$('bank').close();
+for(const k of ['senderReference','receiverReference'])bankFields[k].oninput=resetCredit;
+const bankRefs=()=>({senderReference:bankFields.senderReference.value.trim().toUpperCase(),receiverReference:bankFields.receiverReference.value.trim().toUpperCase()});
+$('matchCredit').onclick=async()=>{
+ const selected=selectedBank,refs=bankRefs();resetCredit();
+ try{
+   const m=await api({op:'match-bank',...selected,...refs});
+   if(selected!==selectedBank||JSON.stringify(refs)!==JSON.stringify(bankRefs()))return;
+   matchedBank={...selected,...refs,version:m.version};
+   $('bankMessage').textContent='Incoming '+refs.receiverReference+' · '+m.cents/100+' ETB · account ending '+m.tail+' · '+m.state+
+     (m.paidMs?' · Ethiopia '+new Date(m.paidMs+10800000).toISOString().slice(0,19).replace('T',' '):' · Check the exact bank time independently.');
+   $('bankDetails').disabled=false;$('bankDetails').hidden=false;
+ }catch(e){$('bankMessage').textContent=e.message;}
+};
+bankForm.onsubmit=async e=>{
+ e.preventDefault();
+ if(!matchedBank||!selectedBank||!confirm('Permanently consume the linked payment and assign one ticket for '+$('bankCustomer').textContent+'?'))return;
+ $('bankApprove').disabled=true;
+ try{
+  const v=await api({op:'approve-bank',...matchedBank,amount:Number(bankFields.amount.value),currency:'ETB',
+    account:bankFields.account.value.trim(),holder:bankFields.holder.value.trim().toUpperCase(),
+    paidMs:Date.parse(bankFields.paid.value+'+03:00'),note:bankFields.note.value,confirmed:bankFields.confirmed.checked});
+  $('bank').close();notice('Approved · ticket '+v.ticket);await refresh();
+ }catch(err){$('bankMessage').textContent=err.message+' · Refresh the request before retrying.'}
+ finally{$('bankApprove').disabled=false}
+};
 async function review(op,row){
   const note=prompt('Enter the reason for this decision. Omit bank and customer details.');
   if(!note)return;
@@ -100,6 +141,8 @@ async function refresh(after,gapAfter){
     $('rememberName').checked=false;
   }
 
+  $('acceptOffice').hidden=v.role!=='administrator'||!v.canLaunch||v.running;
+  $('pauseOffice').hidden=v.role!=='administrator'||!v.running;
   $('management').hidden=v.role!=='administrator';
   for(const option of $('source').options)option.disabled=v.scope!=='admin'&&option.value!==v.scope;
   if(v.scope!=='admin')$('source').value=v.scope;
@@ -161,6 +204,7 @@ async function refresh(after,gapAfter){
       await api({op:'correct',id:r.id,at:r.at,name,phone,note});await refresh();
     });
     if(v.role!=='administrator')continue;
+    if(v.enabled&&r.state==='review'&&r.hasProof&&!r.missing.length)button(actions,'Verify incoming payment',()=>openBank(r));
     if(['unsubmitted','checked','checking'].includes(r.state))button(actions,'Resume verification',async()=>{
       await api({op:'resume',id:r.id});await refresh();
     });
@@ -210,6 +254,16 @@ $('lookup').onreset=run(()=>{search='';$('find').value='';$('filter').value='att
 $('refresh').onclick=run(()=>refresh());
 $('filter').onchange=run(()=>{search='';$('find').value='';return refresh()});
 $('close').onclick=clearProof;
+$('acceptOffice').onclick=run(async()=>{
+ if(!confirm('Separate sales approval received? Confirm actual CBE credits on the authorized receiving device, all four channels, imported sales and the end of manual selling. This starts REAL sales and automatic approval.'))return;
+ const account=prompt('Full verified CBE receiving account'),holder=prompt('Exact account holder');
+ const release=prompt('Private one-time release value from the authorized installer');
+ const target=prompt('Type dan-mart-round-4 to start real sales');
+ await api({op:'accept-installation',account,holder,release,confirmed:true,confirm:target});await refresh();
+});
+$('pauseOffice').onclick=run(async()=>{
+ if(confirm('Pause sales immediately? Restart requires a separate reviewed release.')){await api({op:'pause-sales',confirm:'dan-mart-round-4'});await refresh()}
+});
 let lastLog;
 async function logPage(op,after){
  const data=await api({op,after});$('log').replaceChildren();

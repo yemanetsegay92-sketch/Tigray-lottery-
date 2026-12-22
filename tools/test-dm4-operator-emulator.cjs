@@ -28,7 +28,7 @@ async function test(){
  const msg=sign(winner,{op:'status'});
  assert.equal((await api(msg)).status,200);assert.equal((await api(msg)).status,409);
  await rejected(api({...msg,payload:{op:'list'}}));await rejected(api(sign(winner,{op:'list'},Date.now()-120000)));
- for(const op of ['proof','ledger','activity','workstations','issue-code','deactivate','history-report','employee-login','bank-review','final-draw','credit','resume','grant-support'])await rejected(call(winner,{op}));
+ for(const op of ['match-bank','approve-bank','accept-installation','pause-sales','proof','ledger','activity','workstations','issue-code','deactivate','history-report','employee-login','bank-review','final-draw','credit','resume','grant-support'])await rejected(call(winner,{op}));
  await rejected(call(winner,{op:'gap',source:'whatsapp',problem:'media',message:'abc'}));
  const row={state:'approved',names:['Sample'],phones:['0700000000'],ticket:'000008',route:'a'.repeat(64),proofPath:'BANK_PRIVATE',reference:'FTBANK_PRIVATE',receiverReference:'BANK_PRIVATE',method:'BANK_PRIVATE',cents:250000,missing:[],flags:[],updatedAt:new Date()};
  const ids=['a','b','c'].map(i=>'dm4_'+i.repeat(64));

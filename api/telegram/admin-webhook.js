@@ -71,6 +71,9 @@ module.exports=async(req,res)=>{
     if(update?.business_message || update?.edited_business_message || update?.deleted_business_messages){
       if(!expected) return res.status(403).json({ok:false});
       try{
+        if(process.env.DM4_LINK_WINDOW==='true'&&/^\/dm4link [a-f0-9]{32}$/.test(update.business_message?.text||'')&&
+          await require('../../lib/dan-mart/link.cjs').link(adminDb(),update.business_message,require('./_lib').adminBotToken))
+          return res.status(200).json({ok:true});
         if(process.env.DM4_TELEGRAM_ENABLED==='true' &&
           await require('../../lib/dan-mart/telegram.cjs').receive(update,{
             adminDb,adminBotToken:require('./_lib').adminBotToken

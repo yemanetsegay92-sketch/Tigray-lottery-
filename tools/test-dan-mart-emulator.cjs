@@ -328,6 +328,43 @@ test('BOA debit and CBE receipt with different IDs remain separate, unclaimed an
  assert(review.credits.some(r=>r.reference===reference(87)));
  for(const ref of [reference(87),reference(88)])assert.equal((await paymentClaimRef(db,ref).get()).exists,false);
 });
+test('administrator bank reconciliation checks both references and single issuance across concurrent retries',async()=>{
+ const row=(await db.collection('dm4Orders').where('senderReference','==',reference(88)).get()).docs[0].data();
+ const base={id:row.id,at:row.updatedAt.toMillis(),senderReference:reference(88),receiverReference:reference(87)};
+ const match={op:'match-bank',...base};
+ const call=(a,p,d=deps)=>dispatch(db,a,p,d);
+ await assert.rejects(call(employee,match));
+ await assert.rejects(call(admin,match,{...deps,env:{}}));
+ await assert.rejects(call(admin,{...match,receiverReference:reference(99)}));
+ await assert.rejects(call(admin,{...match,senderReference:reference(86)}));
+ const evidence=ref(db,'Evidence',row.id);
+ await evidence.create({verification:{receiverAccountStatus:'masked_suffix_mismatch'}});
+ await assert.rejects(call(admin,match),/provider_conflict/);
+ await evidence.delete();
+ const v=await call(admin,match);
+ const proposal={op:'approve-bank',...base,amount:2500,currency:'ETB',account:ACCOUNT.number,holder:ACCOUNT.holderName,
+   paidMs:now,version:v.version,confirmed:true,note:'Fictional incoming credit verified on independent statement'};
+ for(const change of [{note:''},{confirmed:false},{account:'2000000018013'},{amount:2499},{paidMs:now-1000},{version:'stale'},{holder:'Another shop'},{at:0}]){
+   await assert.rejects(call(admin,{...proposal,...change}));
+ }
+ await assert.rejects(call(employee,proposal));
+ await assert.rejects(call(admin,proposal,{...deps,read:async()=>({buffer:Buffer.from('changed')})}));
+ const start=(await l.get()).data().nextTicketNumber;
+ const both=await Promise.allSettled([call(admin,proposal),call(admin,proposal)]);
+ assert.equal(both.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(both));
+ await assert.rejects(call(admin,proposal));
+ const latest=(await order(db,row.id).get()).data();
+ assert.equal(latest.method,'manual_bank');assert.equal(latest.bankReview.reviewer,admin.uid);
+ assert.equal((await l.get()).data().nextTicketNumber,start+1);
+ assert.equal((await ref(db,'Credits',key(reference(87))).get()).data().consumedBy,row.id);
+ for(const value of [87,88])assert.equal((await paymentClaimRef(db,reference(value)).get()).data().requestId,row.id);
+ assert((await call({uid:'user1'},{op:'draft',id:row.id})).draft.includes(latest.ticket));
+ await assert.rejects(call(employee,{op:'draft',id:row.id}));
+ const sale=(await ref(db,'Sales',row.id).get()).data();
+ assert.equal(sale.originalCustomerReference,reference(88));assert.equal(sale.receiverReference,reference(87));
+ assert.equal(sale.reviewedBy,admin.uid);
+ assert((await db.collection('dm4Audit').where('action','==','manual_bank_approved').get()).size===1);
+});
 test('four independent operators, scoped corrections, optional diagnostics and additional staff',async()=>{
  const t={uid:'user1'},support={uid:'support'},call=(a,p)=>dispatch(db,a,p,deps);
  const waView=await call(employee,{op:'list'}),tgView=await call(t,{op:'list'});

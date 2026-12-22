@@ -32,7 +32,7 @@ const url='https://www.tigraylottery.com/admin/dan-mart';
 const login='[InternetShortcut]\r\nURL='+url+'\r\n';
 put('Dan Mart Login.url',login);stage('Login.url',login);
 put('Previously Sold Tickets.csv','\uFEFFname,phone,ticket,reference,saleDate\r\n');
-copy('START HERE.html',path.join(here,'office.html'));copy('Staff Guide.md',path.join(here,'OPERATIONS.md'));
+copy('ONSITE.html',path.join(here,'onsite.html'));copy('START HERE.html',path.join(here,'office.html'));copy('Staff Guide.md',path.join(here,'OPERATIONS.md'));
 const cmd='@echo off\r\nsetlocal\r\ncd /d "%~dp0" || exit /b 1\r\n';
 const check='"runtime\\node.exe" dan-mart\\check.cjs || (pause & exit /b 1)\r\n';
 for(const [name,op] of Object.entries({Start:'relay.cjs --run',Stop:'relay.cjs --stop',Enroll:'relay.cjs --enroll','Telegram-enroll':'relay.cjs --telegram-enroll','Enable-startup':'startup.cjs Enable','Disable-startup':'startup.cjs Disable',Check:'startup.cjs Check'})){

@@ -5,6 +5,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
  try{for(const scope of ['admin']){
   const page=await browser.newPage(),errors=[];
   page.setDefaultTimeout(6000);page.on('pageerror',e=>errors.push(e.message));
+  let review=false,approved;
   await page.route('**/*',route=>{
    const req=route.request(),u=new URL(req.url()),p=u.pathname;
    const js=body=>route.fulfill({contentType:'application/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
@@ -15,6 +16,9 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
    if(p==='/api/admin/approvals'){
      if(req.method()==='GET')return route.fulfill({json:{tenantId:'private',ok:true}});
      const payload=req.postDataJSON().payload;
+     if(review&&payload.op==='list')return route.fulfill({json:{ok:true,role:'administrator',scope:'admin',enabled:true,totals:{review:1},rows:[{id:'sample',names:['Demo Guest'],phones:['0700000000'],channel:'telegram',route:'sample',at:1,flags:[],missing:[],state:'review',hasProof:true,reference:'FT12345678'}],sources:[],gaps:[]}});
+     if(payload.op==='match-bank')return route.fulfill({json:{ok:true,cents:250000,version:'checked',state:'pending',tail:'8013'}});
+     if(payload.op==='approve-bank'){approved=payload;return route.fulfill({json:{ok:true,ticket:'001234'}})}
      return route.fulfill({json:{ok:true,role:scope==='admin'?'administrator':'employee',scope,enabled:false,totals:{review:0},rows:[],sources:[],gaps:[],total:0}});
    }
    if(p==='/admin/dan-mart')return route.fulfill({path:'admin/dan-mart.html',contentType:'text/html'});
@@ -28,6 +32,15 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=r
   assert.equal(await page.isVisible('#management'),scope==='admin');assert.equal(await page.isVisible('#previous'),scope==='admin');
   assert.equal(await page.locator('#otp').count(),0);
   assert.equal(await page.locator('#createEmployee').count(),0);
+  review=true;await page.click('#refresh');await page.getByText('Verify incoming payment').click();
+  const field=n=>page.locator('#bankForm [name='+n+']');
+  await field('receiverReference').fill('FT12345679');await page.click('#matchCredit');
+  await field('amount').fill('2500');await field('holder').fill('DAN MART');await field('account').fill('0000000008013');
+  await field('paid').fill('2026-12-22T14:20');await field('note').fill('Fictional bank test with verified link');
+  await field('confirmed').check();page.once('dialog',d=>d.accept());await page.click('#bankApprove');
+  await page.waitForSelector('#bank',{state:'hidden'});assert.equal(approved.version,'checked');
+  assert.equal(approved.paidMs,Date.parse('2026-12-22T11:20:00Z'));assert.equal(approved.senderReference,'FT12345678');
+  assert.equal(approved.receiverReference,'FT12345679');assert(approved.confirmed);
   await page.fill('#find','Sample');await page.click('#lookup button');await page.click('#logout');
   await page.waitForSelector('#login');assert.equal(await page.isVisible('#work'),false);assert.deepEqual(errors,[]);
   console.log('PASS',scope);await page.close();
