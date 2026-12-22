@@ -1,7 +1,7 @@
 'use strict';
 // Cloud Shell installer. No payment or launch switches. Retain the existing private register.
 const crypto=require('node:crypto'),fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {ID,ACCOUNT,stations,sha,control,roster,audit,insist,key}=require('../../lib/dan-mart/policy.cjs');
+const {ID,payment,stations,sha,control,roster,audit,insist,key}=require('../../lib/dan-mart/policy.cjs');
 const {staffTenant}=require('../../lib/dan-mart/auth.cjs');
 const linkRef=db=>db.doc('dm4Commission/'+ID);
 function station(id,{publicKey,extension}){
@@ -22,6 +22,7 @@ async function stage(db,by,input,guard){
   if(guard)await guard(tx);
   const [ctl,lot,pub,act,link]=await tx.getAll(control(db),db.doc('dm4Lotteries/'+ID),db.doc('lotteries/'+ID),db.doc('autoApprovalActivations/'+ID),linkRef(db));
   const c=ctl.data(),l=lot.data(),a=l?.paymentAccounts?.[0];
+  const {account:ACCOUNT}=payment(c);
   insist(c?.staffOnly&&c.tenantId===tenantId&&!c.active&&!c.installationAccepted&&!act.exists&&!pub.exists&&
     l?.status==='hidden'&&l.publicSubmissions===false&&a?.number===ACCOUNT.number&&ACCOUNT.number&&a.holderName===ACCOUNT.holderName&&a.bank==='CBE','unsafe_register');
   roster({...c,devices});

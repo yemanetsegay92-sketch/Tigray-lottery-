@@ -16,8 +16,10 @@ for(const dir of [old,latest]){
    assert(/^[\w./-]+$/.test(n)&&!n.includes('..'));
    if(dir===old&&['collector/parser.js','collector/offscreen.js'].includes(n))continue;
    const b=read(path.join(dir,n));assert.equal(hash(b),sum,n);
-   if(n==='collector/manifest.json'){const m=JSON.parse(b);m.version='0.3.5';stage(n,JSON.stringify(m,null,2));continue}
-   if(n==='collector/popup.html'){stage(n,b.toString().replace(/0\.3\.[1-4]/g,'0.3.5'));continue}
+   if(n==='collector/manifest.json'){const m=JSON.parse(b);m.version='0.3.6';stage(n,JSON.stringify(m,null,2));continue}
+   if(n==='collector/ledger.js'){stage(n,b.toString().replace(/m\.tail!=='.{4}'/,"!/^\\d{4}$/.test(m.tail)"));continue}
+   if(n==='collector/receipt.js'){stage(n,b.toString().replace(/\.\.\.\(job.tail==='\d{4}'\?\{dm:dmEvidence\(d,get,when,currency\)\}:\{\}\)/,'dm:dmEvidence(d,get,when,currency)'));continue}
+   if(n==='collector/popup.html'){stage(n,b.toString().replace(/Only the authorized collector ending \d{4}\./,'Verify the receiving account.').replace('<input type="password" id="dmCode"', '<input type="password" autocomplete="off" id="dmAccount" placeholder="Full verified CBE account"><input type="password" id="dmCode"').replace(/0\.3\.[1-4]/g,'0.3.6'));continue}
    if(['collector/store.js','collector/monitor.js','collector/dashboard.js','collector/collector.js'].includes(n)){
      stage(n,read(path.join(here,n==='collector/collector.js'?'collector.js':n)));continue;
    }

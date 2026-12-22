@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="/admin/admin.css">
 <style>body{padding:2vw;max-width:1400px;margin:auto;font:16px/1.5 system-ui;color:#173244;background:#f4f7f9}main,section,form{margin:14px auto;padding:16px;background:white;border-radius:10px}input,select,button{padding:9px;margin:5px;font:inherit;width:auto}button{cursor:pointer}td,th{padding:9px;text-align:left;border-bottom:1px solid #dae1e4}table{width:100%}section{overflow:auto}#notice{font-weight:bold;color:#8f4200}[hidden]{display:none!important}img{max-width:95%;max-height:70vh}</style>
 <script type="module" src="/admin/js/dan-mart.js"></script></head>
-<body><h1>Dan Mart Round 4</h1><p>Staff inbox &nbsp;·&nbsp; 2,500 ETB per ticket &nbsp;·&nbsp; Random unique numbers · expandable</p>
+<body><h1>Dan Mart Round 4</h1><p>Staff inbox &nbsp;·&nbsp; <span id="ticketPrice">Price available after sign-in</span> &nbsp;·&nbsp; Random unique numbers · expandable</p>
 <p id="notice" role="status">Administrator sign-in. Operators use the installed workstation shortcut.</p>
 <form id="pairing" hidden><label>One-time workstation code <input id="pairCode" required maxlength="32" autocomplete="off" spellcheck="false"></label><button>Pair workstation</button></form>
 <form id="login" hidden><input id="email" type="text" autocapitalize="none" spellcheck="false" autocomplete="username" placeholder="Administrator email" required>

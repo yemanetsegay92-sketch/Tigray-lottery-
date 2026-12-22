@@ -11,8 +11,9 @@ async function until(fn,why){
  do{if(await fn())return;await pause(130);}while(Date.now()<deadline);
  throw Error(why);
 }
-async function exercise(extension,reference,account){
- assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.5');
+async function exercise(extension,reference,account,amount=2500,holder='DAN MART'){
+ const tail=account.slice(-4);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(extension,'manifest.json'))).version,'0.3.6');
  const route='/web/conversations/DM4-SYNTHETIC',url='https://messages.google.com'+route;
  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'dm4-browser-'));
  const launch=()=>chromium.launchPersistentContext(profile,{channel:'chromium',headless:true,
@@ -31,31 +32,32 @@ async function exercise(extension,reference,account){
   const page=await ctx.newPage();page.setDefaultTimeout(6000);
   await page.goto(base+'/popup.html');
   const chat=await ctx.newPage();
-  const sms=s=>'Dear Customer your Account 1********8013 has been credited with ETB 2500. Your Current Balance is ETB 9999. Thank you for Banking with CBE!. '+s;
+  const sms=s=>'Dear Customer your Account 1********'+tail+' has been credited with ETB '+amount+'. Your Current Balance is ETB 9999. Thank you for Banking with CBE!. '+s;
   await chat.route(url,r=>r.fulfill({contentType:'text/html',body:'<main><mw-conversation-header><mws-header><h2>CBE</h2></mws-header></mw-conversation-header><mws-text-message-part>'+sms('FT9999999999')+'</mws-text-message-part></main>'}));
   await chat.goto(url);await chat.bringToFront();
   const tab=await w.evaluate(async url=>(await chrome.tabs.query({url}))[0].id,url);
-  const start=await page.evaluate(({tab,route})=>chrome.runtime.sendMessage({kind:'begin',tab,route,tail:'8013'}),{tab,route});
+  const start=await page.evaluate(({tab,route,tail})=>chrome.runtime.sendMessage({kind:'begin',tab,route,tail}),{tab,route,tail});
   assert.equal(start.ok,true);
   const records=()=>w.evaluate(async()=>Book.records(await chrome.storage.local.get(null)).map(r=>[r.ft,r.state]));
   await until(async()=>(await records()).length===1,'Observer did not start');
-  await page.locator('summary').click();await page.fill('#dmCode',code);await page.click('#dmPair');
+  await page.locator('summary').click();await page.fill('#dmAccount',account);await page.fill('#dmCode',code);await page.click('#dmPair');
   await until(()=>events.length,'Station did not pair');
+  assert(events.some(e=>e.accountHash===crypto.createHash('sha256').update('dm4-cbe|'+account).digest('hex')&&e.tail===account.slice(-4)));
   const add=t=>chat.evaluate(t=>{const el=document.createElement('mws-text-message-part');el.textContent=t;document.querySelector('main').append(el);},t);
   await add(sms(reference));
   await until(()=>events.some(e=>e.reference===reference),'Missing ledger delivery');
   assert.equal(events.filter(e=>e.op==='credit').length,1);
   // Feed a fictional structured official result into the existing bank parser.
-  await w.evaluate(async({reference,account})=>{
+  await w.evaluate(async({reference,account,amount,holder,tail})=>{
     const book=await chrome.storage.local.get(null);
     const [k,r]=Book.entries(book).find(([,row])=>row.ft===reference);
-    const job={tail:'8013',ft:reference,cents:250000};
-    const parsed=Receipt.parse({ft:reference,status:'completed',receiverName:'DAN MART',creditAccount:account,
-     currency:'ETB',amountCredited:'2500.00',transactionDateTime:new Date(Date.now()-12000).toISOString()},job);
+    const job={tail,ft:reference,cents:Math.round(amount*100)};
+    const parsed=Receipt.parse({ft:reference,status:'completed',receiverName:holder,creditAccount:account,
+     currency:'ETB',amountCredited:amount.toFixed(2),transactionDateTime:new Date(Date.now()-12000).toISOString()},job);
     await chrome.storage.local.set(Book.settle({...book,[k]:{...r,job}},k,parsed));
-  },{reference,account});
+  },{reference,account,amount,holder,tail});
   await until(()=>events.some(e=>e.state==='completed'),'Missing bank enrichment');
-  await add(sms(reference));await add(sms('FT2222222222').replace('8013','9999'));
+  await add(sms(reference));await add(sms('FT2222222222').replace(tail,'9999'));
   await add(sms('https://mbreciept.cbe.com.et/v2-DemoOnlyMixEdTest001'));
   await until(()=>events.some(e=>e.problem==='v2_pending'),'V2 failure did not reach pending review');
   await add(sms('').replace('9999','12499'));
@@ -93,6 +95,6 @@ async function exercise(extension,reference,account){
  }
 }
 module.exports={exercise};
-if(require.main===module)exercise(path.resolve(process.argv[2]),'FT1234567890','1000000018013')
+if(require.main===module)exercise(path.resolve(process.argv[2]),'FT1234567890','1000000016732',1375,'SAMPLE STORE')
  .then(events=>console.log('Isolated Chromium extension passed',events.map(e=>e.problem||e.state||e.op)))
  .catch(e=>{console.error(e);process.exitCode=1;});

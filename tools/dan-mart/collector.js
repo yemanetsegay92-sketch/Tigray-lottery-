@@ -11,15 +11,18 @@
   };
   const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),
     x=>x.toString(16).padStart(2,'0')).join('');
-  async function bind(code){
+  async function bind(code,number){
     const {account,route,armed,dmSince}=await chrome.storage.local.get(['account','route','armed','dmSince']);
-    if(account!=='8013'||!armed||!route)throw Error('Verify the authorized receiving device first');
-    const reg={channel:'collector',instance:crypto.randomUUID(),binding:crypto.randomUUID()};
+    if(!/^\d{13}$/.test(number)||!number.endsWith(account)||!armed||!route)throw Error('Verify the authorized receiving device first');
+    const accountHash=await hash('dm4-cbe|'+number);
+    const {dmReceiver}=await chrome.storage.local.get('dmReceiver');
+    if(dmReceiver&&dmReceiver!==accountHash)throw Error('Different receiver');
+    const reg={accountHash,tail:account,channel:'collector',instance:crypto.randomUUID(),binding:crypto.randomUUID()};
     const {token}=await send({...reg,op:'bind',code});
     if(!token)throw Error('Station refused');
     const scope=await hash(account+'|'+route);
     const since=dmSince?.scope===scope?dmSince.since:Date.now();
-    await chrome.storage.local.set({dmSince:{scope,since}});
+    await chrome.storage.local.set({dmReceiver:accountHash,dmSince:{scope,since}});
     await chrome.storage.session.set({dmSession:{...reg,token,scope,since}});
   }
   if(typeof document!=='undefined'){
@@ -33,9 +36,9 @@
     document.getElementById('dmPair').onclick=async()=>{
       const code=document.getElementById('dmCode');
       try{
-        await bind(code.value.trim());document.getElementById('dmNote').textContent='Station paired. Check the staff inbox.';
+        await bind(code.value.trim(),document.getElementById('dmAccount').value.trim());document.getElementById('dmNote').textContent='Station paired. Check the staff inbox.';
       }catch{document.getElementById('dmNote').textContent='Check the station and pairing code.';}
-      finally{code.value='';}
+      finally{code.value='';document.getElementById('dmAccount').value='';}
     };
     return;
   }
@@ -47,7 +50,7 @@
       const {dmSession,live}=await chrome.storage.session.get(['dmSession','live']);
       if(!dmSession)return;
       const data=await chrome.storage.local.get(null);
-      if(!data.armed||data.account!=='8013'||dmSession.scope!==await hash(data.account+'|'+data.route))return;
+      if(!data.armed|| !data.dmReceiver||dmSession.accountHash!==data.dmReceiver||dmSession.tail!==data.account||dmSession.scope!==await hash(data.account+'|'+data.route))return;
       const online=!!live?.online&&Date.now()-live.at<90000;
       await send({...dmSession,op:'pulse',online});
       if(data.gap){
@@ -60,7 +63,7 @@
         const failure=v2&&['retry','review'].includes(r.state);
         const internal=r.internal||!r.ft;
         const adverse=/conflict|mismatch|different|transaction status|currency|revers|reject|declin/i.test(r.reason||'');
-        const record={op:'credit',event,reference:r.ft||'',tail:data.account,cents:r.cents,currency:'ETB',
+        const record={op:'credit',event,accountHash:data.dmReceiver,observedMs:Date.parse(r.observed),reference:r.ft||'',tail:data.account,cents:r.cents,currency:'ETB',
           ...(internal?{internalReference:r.id.toUpperCase(),smsHash:r.originalSms?await hash(r.originalSms):'',
              sourceKind:r.sourceKind||(v2?'v2':r.job?'receipt':'sms'),pendingReason:failure?'v2_pending':!r.ft?'no_ft':''}:{}),
           state:r.dm?.complete?'completed':r.state==='receipt'?'receipt':'pending',
