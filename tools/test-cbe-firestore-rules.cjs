@@ -226,3 +226,12 @@ test('server-owned queues and replay records reject every browser role',async()=
     await assertFails(setDoc(doc(c.firestore(),'receiptUploadClaims','claim-2'),{requestId:'req-1'}));
   }
 });
+
+test('danmart4 creation, draw changes and staff configuration require the server',async()=>{
+ const db=general.firestore();
+ await assertFails(setDoc(doc(db,'lotteries','danmart4'),validLottery()));
+ await testEnv.withSecurityRulesDisabled(c=>setDoc(doc(c.firestore(),'lotteries','danmart4'),validLottery({status:'hidden'})));
+ await assertFails(updateDoc(doc(db,'lotteries','danmart4'),{status:'active'}));
+ await assertFails(getDoc(doc(db,'autoApprovalActivations','danmart4')));
+ await assertFails(getDoc(doc(anonymous.firestore(),'lotteries','danmart4','daily','example')));
+});

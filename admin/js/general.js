@@ -194,6 +194,10 @@ async function refundWalletPurchase(requestId){
 let accessGeneration=0;
 onAuthStateChanged(auth,async u=>{
   const generation=++accessGeneration;
+  if(!$('round4Link')){
+    const link=document.createElement('a');link.id='round4Link';link.href='/danmart4?manager=1';link.textContent='Dan Mart Round 4 · staff management';
+    $('lotteries').before(link);
+  }
   document.documentElement.classList.remove('admin-verified');
   $('adminAccessCheck').textContent='Verifying administrator access…';
   if(!u){location.href='login.html';return;}
@@ -405,7 +409,7 @@ async function refreshCbeApprovalStatus(){
 }
 
 async function loadLotteriesBasics(){
-  const ls=await getDocs(collection(db,'lotteries'));lots=ls.docs.map(d=>({id:d.id,...d.data()}));
+  const ls=await getDocs(collection(db,'lotteries'));lots=ls.docs.filter(d=>d.id!=='danmart4').map(d=>({id:d.id,...d.data()}));
   $('statLotteries').textContent=lots.length;
   const opts=lots.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
   $('adminLottery').innerHTML=opts;$('assignLottery').innerHTML=opts;

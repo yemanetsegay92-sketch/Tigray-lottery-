@@ -119,6 +119,13 @@ module.exports = async function webhook(req, res) {
     const command = rawCommand.split('@')[0].toLowerCase();
     const parameter = String(parts[1] || '');
 
+    if(command==='/start'&&parameter==='danmart4'){
+      if(!expected||msg.chat.type!=='private'||String(msg.from?.id)!==chatId)return res.status(403).json({ok:false});
+      await sendText(chatId,'Dan Mart Round 4 · Staff submissions · 2,500 ETB', {
+        inline_keyboard:[[{text:'Open Dan Mart Round 4',web_app:{url:'https://www.tigraylottery.com/danmart4'}}]]
+      });
+      return res.status(200).json({ok:true,type:'danmart4'});
+    }
     if (command === '/start' && !parameter) {
       await sendWelcome(chatId);
       return res.status(200).json({ ok: true, type: 'welcome' });

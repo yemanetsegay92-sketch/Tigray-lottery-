@@ -254,8 +254,8 @@ service cloud.firestore {
     match /lotteries/{lotteryId} {
       // Public catalogue/payment instructions are an explicit product requirement.
       allow read: if true;
-      allow create: if lotteryId != 'dan-mart-round-4' && isGeneral() && isValidLotteryCreate(request.resource.data);
-      allow update: if lotteryId != 'dan-mart-round-4' && adminIdentity() && canUpdateLottery(lotteryId) && isValidLotteryUpdate();
+      allow create: if lotteryId != 'dan-mart-round-4' && lotteryId != 'danmart4' && isGeneral() && isValidLotteryCreate(request.resource.data);
+      allow update: if lotteryId != 'dan-mart-round-4' && lotteryId != 'danmart4' && adminIdentity() && canUpdateLottery(lotteryId) && isValidLotteryUpdate();
       // Deletion is performed only by the resumable Admin SDK cleanup path.
       allow delete: if false;
     }
