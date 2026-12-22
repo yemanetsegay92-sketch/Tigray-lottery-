@@ -49,7 +49,7 @@ async function authenticateAdmin(req, db) {
 }
 
 function assertLotteryAccess(profile, lotteryId) {
-  if (lotteryId === 'dan-mart-round-4') throw Object.assign(new Error('Use the dedicated staff workflow.'),{statusCode:403});
+  if (lotteryId === 'dan-mart-round-4'||lotteryId==='danmart4') throw Object.assign(new Error('Use the dedicated staff workflow.'),{statusCode:403});
   if (profile.role !== 'lotteryAdmin') return;
   const ids = Array.isArray(profile.lotteryIds) ? profile.lotteryIds : [];
   if (!ids.includes(lotteryId)) {
@@ -453,7 +453,7 @@ async function rejectRequestAutoCbe(db,requestId,requestedLotteryId,reference,re
     const request=requestSnap.data()||{};
     const lotteryId=String(request.lotteryId||'');
     if(lotteryId!==requestedLotteryId)throw new Error('Request does not belong to the selected lottery.');
-    if(lotteryId==='dan-mart-round-4')throw new Error('Dedicated staff workflow required.');
+    if(lotteryId==='dan-mart-round-4'||lotteryId==='danmart4')throw new Error('Dedicated staff workflow required.');
     if(request.status==='rejected' && request.automaticRejection?.code===rejection.code)return;
     if(request.status!=='pending')throw new Error('This request has already been reviewed.');
     const lotterySnap=await tx.get(db.collection('lotteries').doc(lotteryId));
@@ -962,6 +962,11 @@ module.exports = async (req, res) => {
   try {
     const body = readBody(req);
     const action = String(body.action || '').trim().toLowerCase();
+    if(action==='danmart4'){
+      res.setHeader('Cache-Control','private, no-store');
+      const db=adminDb();
+      return require('../../lib/danmart4-api.cjs').handle(db,getAuth(),readBearer(req),body,res,()=>authenticateAdmin(req,db));
+    }
     if(action==='danmart-online'||action==='danmart-manage'){
       res.setHeader('Cache-Control','private, no-store');
       const db=adminDb();
@@ -1000,7 +1005,7 @@ module.exports = async (req, res) => {
       res.setHeader('Cache-Control','no-store');
       return await require('../../lib/dan-mart/api.cjs').handle(adminDb(),getAuth(),readBearer(req),body,res);
     }
-    if (String(body.lotteryId || '').trim().split('/').filter(Boolean).join('/') === 'dan-mart-round-4')
+    if (['dan-mart-round-4','danmart4'].includes(String(body.lotteryId || '').trim().split('/').filter(Boolean).join('/')))
       return res.status(403).json({ok:false,error:'Dedicated staff workflow required.'});
     if (action === 'cbe-auto-worker' || action === 'cbe-auto-worker-one') return await handleAutoCbeWorker(req, res, body);
     if (action === 'cbe-activation-status' || action === 'cbe-activation-set') return await handleCbeActivation(req,res,body);

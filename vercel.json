@@ -7,6 +7,7 @@
     { "source": "/api/telegram/desktop-intake", "destination": "/api/telegram/admin-status?yoasDesktop=1" }
   ],
   "headers": [
+    { "source": "/danmart4", "headers": [{ "key": "Cache-Control", "value": "private, no-store" },{ "key": "Content-Security-Policy", "value": "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org" },{ "key": "X-Robots-Tag", "value": "noindex" }] },
     { "source": "/danmart", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
     { "source": "/danmart-test", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
     {
@@ -40,6 +41,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/danmart4": false,
       "codex/danmart-online": false,
       "codex/dm4-invitation": false,
       "codex/dm4-payment-settings": false,
