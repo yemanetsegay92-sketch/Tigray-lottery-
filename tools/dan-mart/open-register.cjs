@@ -24,7 +24,7 @@ async function openRegister(db,tenant,input,by,commit=false,guard){
     insist((await tx.get(db.collection(name).limit(1))).empty,'existing_register',409);
   }
   if(commit===true){
-    if(!guard)insist(!(await tx.get(db.doc('dm4Setup/'+ID))).data()?.payment,'use_manager_for_registration',409);
+    if(!guard)insist(!(await tx.get(db.collection('dm4Setup').doc(ID))).data()?.payment,'use_manager_for_registration',409);
     const staged=guard?await guard(tx):null;
     const settings=payment(staged?{payment:staged}:cfg);
     insist(settings.account.number,'missing_receiver',409);
