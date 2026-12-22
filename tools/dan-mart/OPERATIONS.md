@@ -2,7 +2,7 @@
 
 ## Where staff sign in after release
 
-Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The general website administrator page has a different authentication policy. There is no public signup or order form for this lottery. The shared URL is accessible on the internet. The server authenticates the staff member, checks verification and assignment, and restricts access by channel. Device signatures apply to ingestion. Browser sign-in is not restricted to a fixed PC or IP.
+Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The general website administrator page has a different authentication policy. There is no public signup or order form for this lottery. The shared URL is accessible on the internet. The server authenticates the administrator or signed workstation, checks its assignment, and restricts access by channel. Device signatures apply to ingestion. Operator access follows the paired Chrome profile. Anyone using it acts under its assigned name. Lock Windows when unattended.
 
 | Staff | Scope |
 | --- | --- |
@@ -15,9 +15,9 @@ Use https://www.tigraylottery.com/admin/dan-mart from a trusted computer. The ge
 
 1. The authorized installer provisions only the Dan Mart administrator, using a client-controlled address. No personal accounts, test aliases or permanent support logins are assigned. Sign in with the verified work email and individual password. No authenticator is required. Never enter credentials on the general administrator page.
 2. Remember username saves the email in this browser. Leave it off on shared PCs. Sign out before changing users. Sessions require a fresh password after eight hours.
-3. Under Employee management, enter a name, a unique work email, a channel and a 16–100 character password. Select Create employee. Share the password privately with that person only. Repeat for additional operators. There is no requirement to fill all roles before first use.
-4. Each employee signs in, selects Send verification email, verifies their own mailbox and signs in again. No records are available before verification.
-5. Load assignments to edit name, email or role, reset a password, disable or reactivate an employee or view activity. A changed email needs a new password and fresh verification. Keep old accounts disabled when staff leave. Never share the administrator login. The owner can request temporary support separately.
+3. Run Install-Operator.cmd only on PC2–4. Follow START HERE.html to load the operator extension in the dedicated Windows user’s Default Chrome profile. The separate Install.cmd installs source relays only where needed.
+4. In Workstations and administration choose Refresh workstations. Enter the operator name for the assigned channel and create a code. Enter it privately at the workstation within ten minutes. Operators need no staff email, password or authenticator. Check the operator name, channel and activity log.
+5. Deactivate lost devices immediately. Revoke messaging sessions and source authorizations separately. A planned replacement invalidates the previous dashboard when the new one pairs. Never share admin access. Startup runs after Windows sign-in. Use Dan Mart Operator to reopen the correct profile. If offline during startup, reconnect and reopen.
 
 ### Register and reports
 

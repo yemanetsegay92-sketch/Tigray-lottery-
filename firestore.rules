@@ -47,8 +47,7 @@ service cloud.firestore {
         authTenant() == get(dm4Policy()).data.tenantId &&
         request.auth.token.email_verified == true && request.auth.token.firebase.sign_in_provider == 'password' &&
         request.auth.token.auth_time * 1000 > request.time.toMillis() - 28800000 &&
-        (roster4().administrator == request.auth.uid ||
-         (request.auth.uid in roster4().employees && roster4().assignments[request.auth.uid] == channel));
+        roster4().administrator == request.auth.uid;
     }
     function isGeneral(){ return adminIdentity() && profile().role == 'generalAdmin'; }
     function isLotteryAdmin(){ return adminIdentity() && profile().role == 'lotteryAdmin'; }
