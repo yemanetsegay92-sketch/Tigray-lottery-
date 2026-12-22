@@ -56,7 +56,7 @@ function outbox(disk,config,pair,send=transmit){
   const enqueue=(channel,event)=>{
     const account=config.routes[channel];
     requireTrue(/^[a-f0-9]{64}$/.test(account)&&['telegram','whatsapp','imo','collector'].includes(channel));
-    const payload={...event,account,channel};
+    const payload={...event,account,channel,...(event.op==='heartbeat'?{backlog:entries.filter(x=>x.payload.op!=='heartbeat').length}:{})};
     const id=digest(JSON.stringify(payload));
     if(entries.some(e=>e.id===id))return;
     const next=entries.filter(e=>!(e.payload.channel===channel&&e.payload.op==='heartbeat'&&event.op==='heartbeat'));
@@ -162,9 +162,30 @@ async function telegram(call,queue){
   const ack=await read({...tag,op:'ack'});requireTrue(ack.acked||ack.stale);
   return true;
 }
+async function pairSource(root){
+ const rl=require('node:readline/promises').createInterface({input:process.stdin,output:process.stdout});
+ try{
+  const code=(await rl.question('Private source code from General Manager: ')).trim().toUpperCase();
+  requireTrue(/^PC[1-4]-[A-F0-9]{32}$/.test(code));
+  const id=code.slice(0,3).toLowerCase(),file=path.join(root,'station.json');
+  const pair=keys(root,true),publicKey=pair.publicKey;
+  if(fs.existsSync(file))requireTrue(JSON.parse(fs.readFileSync(file,'utf8')).id===id);
+  const extension=id==='pc2'?'':(await rl.question(id==='pc1'?'Collector extension ID: ':'Reader extension ID (not Operator): ')).trim();
+  const payload={op:'source-pair',code,publicKey,extension};
+  if(id==='pc2')payload.digest=digest(device(path.join(root,'telegram'),true));
+  const packet={...sign(pair,id,payload),action:'dm4-pair-source'};
+  const r=await fetch('https://www.tigraylottery.com/api/admin/approvals',{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(packet),signal:AbortSignal.timeout(30000)});
+  const {config}=await r.json();
+  requireTrue(r.ok&&config.id===id&&config.publicKey===publicKey&&config.lotteryId===ID);
+  fs.writeFileSync(file+'.new',JSON.stringify(config),{flush:true});
+  fs.renameSync(file+'.new',file);
+  console.log(id,'Verify with manager:',digest(publicKey).slice(0,16));
+ }finally{rl.close()}
+}
 function start(){
   const root=path.join(process.env.LOCALAPPDATA,'YOAS-Dan-Mart-4');
   const mode=process.argv[2];
+  if(mode==='--pair')return pairSource(root).catch(()=>{console.error('Check source code, extension ID and PC. Request a new code if needed.');process.exitCode=1});
   requireTrue(['--enroll','--run','--telegram-enroll','--stop'].includes(mode));
   const stop=path.join(root,'stop.request');
   if(mode==='--stop'){

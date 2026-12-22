@@ -962,6 +962,22 @@ module.exports = async (req, res) => {
   try {
     const body = readBody(req);
     const action = String(body.action || '').trim().toLowerCase();
+    if(action==='dm4-manager'||action==='dm4-pair-source'){
+      res.setHeader('Cache-Control','private, no-store');
+      try{
+        if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||'')||JSON.stringify(body).length>4096)
+          return res.status(400).json({ok:false});
+        const db=adminDb(),commission=require('../../lib/dan-mart/commission.cjs');
+        if(action==='dm4-pair-source')return res.status(200).json({ok:true,...await commission.enroll(db,body)});
+        const {caller,profile}=await authenticateAdmin(req,db);
+        if(profile.role!=='generalAdmin')return res.status(403).json({ok:false});
+        const result=await commission.manager(db,getAuth(),caller,body.payload);
+        return res.status(200).json({ok:true,...result});
+      }catch(e){
+        return res.status([400,401,403,409,423].includes(e.statusCode)?e.statusCode:503)
+          .json({ok:false,error:e.safeCode||'management_unavailable'});
+      }
+    }
     if (action === 'dan-mart') {
       res.setHeader('Cache-Control','no-store');
       return await require('../../lib/dan-mart/api.cjs').handle(adminDb(),getAuth(),readBearer(req),body,res);
