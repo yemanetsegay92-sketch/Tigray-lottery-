@@ -365,6 +365,64 @@ test('administrator bank reconciliation checks both references and single issuan
  assert.equal(sale.reviewedBy,admin.uid);
  assert((await db.collection('dm4Audit').where('action','==','manual_bank_approved').get()).size===1);
 });
+test('No-FT and failed V2 credits stay manual, reserve the independent trace and absorb a late FT exactly once',async()=>{
+ const code=()=>('YOAS-'+crypto.randomUUID()).toUpperCase();
+ const credit=(i,internalReference=code())=>payment(i,{reference:'',internalReference,receiver:'',holder:'',state:'pending',paidMs:null,
+   bankReceipt:false,sourceKind:'v2',pendingReason:'v2_pending',smsHash:key('SMS',i)});
+ const call=(p,a=admin)=>dispatch(db,a,p,deps);
+ async function request(i,c){
+   const bytes=Buffer.alloc(512,i);Buffer.from('89504e470d0a1a0a','hex').copy(bytes);
+   const isolated=service(db,{...deps,recognizeImage:async()=>('Reference '+reference(i)+'\nETB 2,500.00 debited')});
+   const out=await isolated.receive(tg,msg(i,{text:'Name: Sample Name, 0700000000',bytes:bytes.toString('base64')}));
+   const r=(await order(db,out.id).get()).data();
+   assert.equal(r.state,'review');
+   const match={op:'match-bank',id:out.id,at:r.updatedAt.toMillis(),receiverReference:c.internalReference,senderReference:reference(i)};
+   const v=await call(match);assert.equal(v.needsTrace,true);
+   return {...match,op:'approve-bank',amount:2500,currency:'ETB',account:ACCOUNT.number,holder:ACCOUNT.holderName,
+     paidMs:now,version:v.version,confirmed:true,originalChecked:true,statementTrace:'AB-2026-991121',note:'Fictional bank journal and original SMS checked independently'};
+ }
+ const a=credit(501),b=credit(502),c=credit(503);
+ const record=v=>ref(db,'Credits',key(v.internalReference));
+ for(const v of [a,b,c,a])await svc.credit(collector,v);
+ assert.equal((await db.collection('dm4Credits').where('event','==',a.event).get()).size,1);
+ assert(!(await record(a).get()).data().receiverReference);
+ const proposal=await request(201,a);
+ for(const patch of [{statementTrace:''},{originalChecked:false},{account:'1111111118013'},{confirmed:false},{amount:10}]){
+   await assert.rejects(call({...proposal,...patch}));
+ }
+ await assert.rejects(call(proposal,employee));
+ const responses=await Promise.allSettled([call(proposal),call(proposal)]);
+ assert.equal(responses.filter(x=>x.status==='fulfilled').length,1,responses.map(r=>r.reason?.message).join(', '));
+ const row=(await order(db,proposal.id).get()).data();
+ assert.equal(row.receiverReference,'');assert.equal(row.internalReference,a.internalReference);
+ await assert.rejects(call(await request(202,b)),/statement_already_used/);
+ const incoming=payment(501,{internalReference:a.internalReference,smsHash:a.smsHash});
+ await svc.credit(collector,incoming);await svc.credit(collector,incoming);await svc.credit(collector,a);
+ const after=(await record(a).get()).data();assert(!after.conflict);
+ assert.equal((await call({op:'history-report',search:reference(501)})).total,1);
+ assert.equal(after.receiverReference,reference(501));assert.equal(after.consumedBy,proposal.id);
+ for(const v of [a.internalReference,reference(501),reference(201)])assert.equal((await paymentClaimRef(db,v).get()).data().requestId,proposal.id);
+ assert.equal((await db.collection('dm4Credits').where('event','==',a.event).get()).size,1);
+ assert.equal((await order(db,proposal.id).get()).data().ticket,row.ticket);
+ assert.equal((await ref(db,'Sales',proposal.id).get()).data().receiverReference,reference(501));
+ const attach={op:'attach-ft',internalReference:b.internalReference,version:(await record(b).get()).data().hash,reference:reference(501),confirmed:true,note:'Independent verified bank transaction identifier'};
+ await assert.rejects(call(attach),/bank_reference_conflict/);
+ await assert.rejects(call(attach,employee));
+ await call({...attach,reference:reference(502)});
+ await assert.rejects(call({...attach,reference:reference(504)}));
+ assert.equal((await record(b).get()).data().receiverReference,reference(502));
+ await svc.credit(collector,payment(503,{internalReference:c.internalReference,smsHash:c.smsHash}));
+ const auto=await svc.receive(wa,orderMsg(503));assert.equal(auto.state,'approved');
+ assert.equal((await paymentClaimRef(db,c.internalReference).get()).data().requestId,auto.id);
+ assert.equal((await record(c).get()).data().consumedBy,auto.id);
+ const collision=credit(504);
+ await svc.credit(collector,collision);
+ assert.equal((await svc.credit(collector,{...collision,reference:reference(503)})).state,'conflict');
+ assert((await record(collision).get()).data().conflict);
+ assert((await record(c).get()).data().conflict);
+ const mismatch=credit(505);mismatch.holder='Wrong recipient';
+ assert.equal((await svc.credit(collector,mismatch)).state,'conflict');
+});
 test('four independent operators, scoped corrections, optional diagnostics and additional staff',async()=>{
  const t={uid:'user1'},support={uid:'support'},call=(a,p)=>dispatch(db,a,p,deps);
  const waView=await call(employee,{op:'list'}),tgView=await call(t,{op:'list'});

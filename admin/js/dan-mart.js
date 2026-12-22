@@ -89,7 +89,7 @@ let selectedBank,matchedBank;
 const bankForm=$('bankForm'),bankFields=bankForm.elements;
 function resetCredit(){
  matchedBank=null;$('bankDetails').disabled=true;$('bankDetails').hidden=true;$('bankMessage').textContent='';
- bankFields.confirmed.checked=false;
+ bankFields.confirmed.checked=false;bankFields.originalChecked.checked=false;bankFields.statementTrace.value='';
 }
 function openBank(r){
  bankForm.reset();resetCredit();
@@ -108,7 +108,8 @@ $('matchCredit').onclick=async()=>{
    const m=await api({op:'match-bank',...selected,...refs});
    if(selected!==selectedBank||JSON.stringify(refs)!==JSON.stringify(bankRefs()))return;
    matchedBank={...selected,...refs,version:m.version};
-   $('bankMessage').textContent='Incoming '+refs.receiverReference+' · '+m.cents/100+' ETB · account ending '+m.tail+' · '+m.state+
+   $('internalChecks').disabled=!m.needsTrace;$('internalChecks').hidden=!m.needsTrace;
+   $('bankMessage').textContent=(m.needsTrace?'Internal YOAS ID '+m.internalReference+' · FT unavailable':'Bank FT '+(m.bankReference||refs.receiverReference))+' · '+m.cents/100+' ETB · account ending '+m.tail+' · '+m.state+
      (m.paidMs?' · Ethiopia '+new Date(m.paidMs+10800000).toISOString().slice(0,19).replace('T',' '):' · Check the exact bank time independently.');
    $('bankDetails').disabled=false;$('bankDetails').hidden=false;
  }catch(e){$('bankMessage').textContent=e.message;}
@@ -119,7 +120,7 @@ bankForm.onsubmit=async e=>{
  $('bankApprove').disabled=true;
  try{
   const v=await api({op:'approve-bank',...matchedBank,amount:Number(bankFields.amount.value),currency:'ETB',
-    account:bankFields.account.value.trim(),holder:bankFields.holder.value.trim().toUpperCase(),
+    statementTrace:bankFields.statementTrace.value,originalChecked:bankFields.originalChecked.checked,account:bankFields.account.value.trim(),holder:bankFields.holder.value.trim().toUpperCase(),
     paidMs:Date.parse(bankFields.paid.value+'+03:00'),note:bankFields.note.value,confirmed:bankFields.confirmed.checked});
   $('bank').close();notice('Approved · ticket '+v.ticket);await refresh();
  }catch(err){$('bankMessage').textContent=err.message+' · Refresh the request before retrying.'}
@@ -179,7 +180,7 @@ async function refresh(after,gapAfter){
   for(const r of v.rows){
     const row=$('rows').insertRow();
     for(const value of [date(r.at),r.channel+' · '+r.route,[...r.names,...r.phones].join(' / '),
-      [r.reference?'Sender '+r.reference:'',r.receiverReference?'CBE '+r.receiverReference:'',r.amount==null?'':r.amount/100+' ETB',r.method].filter(Boolean).join(' · '),
+      [r.internalReference?'Internal '+r.internalReference:'',r.reference?'Sender '+r.reference:'',r.receiverReference?'CBE '+r.receiverReference:'',r.amount==null?'':r.amount/100+' ETB',r.method].filter(Boolean).join(' · '),
       [r.state,r.alert,...r.flags,...r.missing.map(m=>'missing '+m),r.ticket].filter(Boolean).join(' · ')])
       row.insertCell().textContent=value;
     const actions=row.insertCell();
@@ -267,7 +268,18 @@ $('pauseOffice').onclick=run(async()=>{
 let lastLog;
 async function logPage(op,after){
  const data=await api({op,after});$('log').replaceChildren();
- for(const row of data.rows){const d=document.createElement('p');d.textContent=row.join(' · ');$('log').append(d);}
+ for(const [i,row] of data.rows.entries()){
+   const d=document.createElement('p');d.textContent=row.filter(v=>v!==''&&v!=null).join(' · ');$('log').append(d);
+   const credit=data.attachable?.[i];
+   if(credit)button(d,'Attach bank FT',async()=>{
+     const reference=prompt('Bank-issued incoming FT from the verified bank record for '+credit.id)?.trim().toUpperCase();
+     if(!reference)return;
+     const note=prompt('Explain the independent transaction link. Omit balances and account numbers.');
+     if(!note||!confirm('I verified the original SMS and receiving bank record. Permanently link '+reference+' to '+credit.id+'?'))return;
+     await api({op:'attach-ft',internalReference:credit.id,version:credit.version,reference,confirmed:true,note});
+     await logPage(op,after);notice('Bank FT linked to the existing credit.');
+   });
+ }
  if(!data.rows.length)$('log').textContent='No records yet.';
  lastLog={op,after:data.after};$('nextLog').hidden=!data.after;
 }

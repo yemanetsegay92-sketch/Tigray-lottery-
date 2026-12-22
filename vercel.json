@@ -27,6 +27,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/dm4-internal-credits": false,
       "codex/dm4-bank-review": false,
       "codex/dm4-paired-workstations": false,
       "codex/dan-mart-round-4": false,

@@ -45,9 +45,13 @@
 <h2>Verify an incoming CBE credit</h2><p id="bankCustomer"></p>
 <p>Open the receiving bank record privately. Check the original receipt and the payer link. Never rely on amount or date alone.</p>
 <label>Sender reference from original receipt <input name="senderReference" maxlength="32"></label><br>
-<label>Incoming CBE reference <input name="receiverReference" required maxlength="32"></label>
+<label>Bank FT or internal YOAS ID <input name="receiverReference" required maxlength="41"></label>
 <button type="button" id="matchCredit">Find credit</button><p id="bankMessage" role="status"></p>
 <fieldset id="bankDetails" disabled hidden><legend>Confirm from the bank record</legend>
+<fieldset id="internalChecks" hidden disabled><legend>Internal YOAS ID · no bank FT</legend>
+<p>Compare the original SMS on PC1 with the receipt and a settled credit in the bank statement. An internal ID is not bank proof. If an FT is available, attach it in Payment ledger first.</p>
+<label>Unique bank statement entry ID (8–64 letters or digits, no account or balance) <input name="statementTrace" required maxlength="64"></label>
+<label><input name="originalChecked" type="checkbox" required>I verified the original SMS and independently linked this specific bank entry to the customer receipt.</label></fieldset>
 <label>Receiving account <input name="account" inputmode="numeric" required pattern="[0-9]{13}"></label>
 <label>Account holder <input name="holder" required></label><br>
 <label>ETB received <input type="number" step="0.01" name="amount" required></label>
