@@ -97,7 +97,7 @@ function receiver(config,queue,codes){
     requireTrue(session&&session.token===m.token&&session.binding===m.binding&&session.instance===m.instance);
     if(m.op==='stop'){tokens.delete(ch);queue.enqueue(ch,{op:'heartbeat',online:false});return {stop:true};}
     if(!pulse.has(ch)||Date.now()-pulse.get(ch)>30000||Number.isInteger(m.visibleUnread)){
-      queue.enqueue(ch,{op:'heartbeat',online:m.online===true,unread:m.unread??null});
+      queue.enqueue(ch,{op:'heartbeat',...(ch==='collector'&&m.accountHash?{accountHash:m.accountHash,tail:m.tail}:{}),online:m.online===true,unread:m.unread??null});
       pulse.set(ch,Date.now());
     }
     if(ch==='collector'){

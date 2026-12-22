@@ -51,7 +51,8 @@ async function refresh(){
  const heading=t=>add(box,'h3',t),line=t=>add(box,'p',t);
  const btn=(label,fn)=>button(box,label,fn);
  const action=(label,op,args)=>btn(label,()=>confirm(label+'?')?api(op,args):false);
- line('DAN MART · CBE ending 8013 · 2,500 ETB · Staff only · '+(r.active?'Sales running':r.accepted?'Sales paused':'Sales locked'));
+ const {account,price,revision}=r.payment;
+ line('CBE · '+account.holderName+' · ending '+account.number.slice(-4)+' · '+price.toLocaleString()+' ETB · Staff only · '+(r.active?'Sales running':r.accepted?'Sales paused':'Sales locked'));
  btn('Refresh',async()=>({message:'Updated '+date(Date.now())}));
  btn('Download Windows package and guide',async()=>{
   const d=await api('installer');
@@ -59,6 +60,23 @@ async function refresh(){
   return {message:'Open START HERE.html after extraction. SHA-256 '+d.hash};
  });
  if(r.active)action('Emergency pause sales','pause',{confirm:id}).className='danger';
+ const settings=add(box,'details','');
+ add(settings,'summary','Payment settings · CBE and ticket price');
+ const fields=add(settings,'div','');fields.className='grid2';
+ function input(title,value){
+  const el=add(add(fields,'label',title),'input','');
+  el.value=value;el.autocomplete='off';el.disabled=r.active;return el;
+ }
+ const number=input('CBE receiving account',account.number);number.inputMode='numeric';
+ const holder=input('Account holder as printed by CBE',account.holderName);
+ const amount=input('Ticket price in ETB',price);amount.inputMode='decimal';
+ add(settings,'p',r.active?'Pause sales before editing.':'Reconcile pending payments first. Changes require a new receiver check and sales authorization. Prior sales keep their recorded prices.');
+ if(!r.active)button(settings,'Save payment settings',()=>{
+  const n=number.value.trim(),h=holder.value.trim(),value=amount.value.trim();
+  if(!/^\d{13}$/.test(n)||!h||!/^\d+(?:\.\d{1,2})?$/.test(value)||Number(value)<1||Number(value)>=10000000)throw Error('Enter 13 account digits, the bank holder and a price from 1 to 9,999,999.99 ETB with up to two decimals.');
+  if(!confirm('Confirm CBE '+n+' · '+h+' · '+value+' ETB? Sales will remain locked.'))return false;
+  return api('save-payment',{number:n,holder:h,price:Number(value),revision,confirm:id});
+ });
  heading('1 · Client administrator');
  if(!r.configured)line('Server receiving account binding is missing. Contact the deployment owner.');
  if(a){
@@ -115,13 +133,13 @@ async function refresh(){
  line('Open synchronization alerts · '+r.errors.length+(r.errors.length>100?' or more':''));
  for(const [channel,problem,at] of r.errors.slice(0,15))line(channel+' · '+problem+' · '+date(at));
  heading('4 · Acceptance');
- const missing=[!a||a.disabled?'Active administrator':'',!registered?'Register four sources':'',!r.telegramConfirmed?'Telegram link':'',
+ const missing=[!r.collectorVerified?'Verify the configured account in Collector on PC1':'',!a||a.disabled?'Active administrator':'',!registered?'Register four sources':'',!r.telegramConfirmed?'Telegram link':'',
  ...r.rows.flatMap(x=>[!x.paired||x.seen<Date.now()-120000?x.id+' dashboard':'',!x.online?x.ch+' connection':'',x.backlog?x.ch+' queue':'']),
  r.errors.length?'Review alerts on PC1':''].filter(Boolean);
  line(missing.length?'Outstanding · '+missing.join(' · '):'Connections checked. Verify historical totals and the bank independently.');
- if(!r.accepted){
+ if(!r.active){
   line(r.released?'Owner release confirmed. Complete final acceptance on PC1.':r.armed?'Owner release window open':'Separate owner release required. Sales remain locked.');
-  if(r.armed&&!r.released&&!missing.length)action('Confirm authorized release for PC1 after reconciliation','release',{confirmed:true,confirm:id});
+  if(r.armed&&!r.released&&!missing.length)action('Confirm authorized release for PC1 after reconciliation','release',{confirmed:true,confirm:id,revision});
  }
  host.replaceChildren(box);
 }
@@ -129,7 +147,7 @@ export async function open(session){
  auth=session;owner=session.currentUser.uid;clearInterval(timer);notice.replaceChildren();host.replaceChildren();
  await refresh();
  timer=setInterval(async()=>{
-  if(busy||document.hidden||host.closest('section').hidden)return;
+  if(busy||document.hidden||host.closest('section').hidden||host.querySelector('details[open]'))return;
   try{await refresh()}catch{notice.textContent='Refresh failed. Connection indicators may be stale.'}
  },30000);
 }

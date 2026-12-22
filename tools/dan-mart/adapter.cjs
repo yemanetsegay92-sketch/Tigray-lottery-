@@ -10,7 +10,7 @@ function overlay(dir,portable=false){
   if(portable&&manifest.version==='0.3.2'&&get(dir,'collector.js')===get(__dirname,'collector.js')){
     manifest.name='YOAS · Dan Mart 4 · CBE station';manifest.action.default_title=manifest.name;
     return {'collector.js':get(dir,'collector.js'),'receipt.js':get(dir,'receipt.js'),'popup.html':get(dir,'popup.html'),
-      'ledger.js':replace(get(dir,'ledger.js'),"if(!/^\\d{4}$/.test(m.tail)","if (m.tail!=='8013'"),
+      'ledger.js':get(dir,'ledger.js'),
       'manifest.json':JSON.stringify(manifest,null,2)};
   }
   if(manifest.version!=='0.3.1'||manifest.background?.service_worker!=='ledger.js'||
@@ -20,15 +20,15 @@ function overlay(dir,portable=false){
   manifest.content_security_policy.extension_pages=replace(manifest.content_security_policy.extension_pages,
     "connect-src 'self'","connect-src 'self' http://127.0.0.1:49749");
   let receipt=replace(get(dir,'receipt.js'),'return {details:{ft:refs[0],',
-    "return {details:{...(job.tail==='8013'?{dm:dmEvidence(d,get,when,currency)}:{}),ft:refs[0],");
+    "return {details:{dm:dmEvidence(d,get,when,currency),ft:refs[0],");
   // Keep original parsing, retry and account locking for every existing bank.
   // Text-only evidence still cannot assert a successful full bank transaction.
   receipt+='\n'+get(__dirname,'receipt-fields.js');
   let ledger=get(dir,'ledger.js');
-  if(portable)ledger=replace(ledger,"if(!/^\\d{4}$/.test(m.tail)","if (m.tail!=='8013'");
+
   ledger+="\nimportScripts('collector.js');\n";
   const popup=replace(get(dir,'popup.html'),'</main>',
-    '<hr><details><summary>Dan Mart 4 · optional</summary><p>Only the authorized collector ending 8013. New credits only.</p><input type="password" id="dmCode" placeholder="Local station code"><button id="dmPair">Pair station</button><button id="dmStop">Disconnect ledger</button><p id="dmNote"></p></details></main><script src="collector.js"></script>');
+    '<hr><details><summary>Dan Mart 4 · optional</summary><p>Verify the receiving account. New credits only.</p><input type="password" autocomplete="off" id="dmAccount" placeholder="Full verified CBE account"><input type="password" id="dmCode" placeholder="Local station code"><button id="dmPair">Pair station</button><button id="dmStop">Disconnect ledger</button><p id="dmNote"></p></details></main><script src="collector.js"></script>');
   return {'collector.js':get(__dirname,'collector.js'),'receipt.js':receipt,'popup.html':popup,'ledger.js':ledger,
     'manifest.json':JSON.stringify(manifest,null,2)};
 }

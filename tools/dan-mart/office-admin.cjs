@@ -1,6 +1,6 @@
 'use strict';
 // Run from the installer's authorized Cloud Shell only. No browser or public bootstrap endpoint.
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
 const projectId='tigiray-lottery',url='https://www.tigraylottery.com/admin/dan-mart';
 const stop=(yes,msg)=>{if(!yes)throw Object.assign(Error(msg),{office:msg})};
@@ -91,9 +91,8 @@ async function main(){
    try{await preflight(db,manager);console.log('READY. Project access verified. No administrator created.')}finally{await db.terminate()}
    return;
  }
- const account=ask('Check installer identity. Enter the approved DAN MART CBE number privately',true);
- stop(crypto.createHash('sha256').update(account).digest('hex')==='b2c9f57a912a4e49a54317ee9fa888a8b329ef2ffb42fad85db3f5361a6be788','Receiver mismatch. No account created.');
- process.env.DM4_CBE_ACCOUNT=account;
+ // Offline fallback cannot choose or override the protected receiving account.
+ if(mode==='SETUP')stop(/^\d{13}$/.test(process.env.DM4_CBE_ACCOUNT||''),'Use General Manager for initial payment configuration.');
  const {db,manager}=cloud(token);
  try{if(mode!=='SETUP')return await require('./office-stations.cjs').office(db,by,mode,ask);await setup({db,manager,by,file:path.join(os.homedir(),'.dan-mart-first-admin.json'),ask})}
  finally{await db.terminate()}

@@ -142,6 +142,8 @@ async function refresh(after,gapAfter){
     $('rememberName').checked=false;
   }
 
+  $('ticketPrice').textContent=v.price+' ETB per ticket';
+  $('acceptOffice').dataset.revision=v.paymentRevision;
   $('acceptOffice').hidden=v.role!=='administrator'||!v.canLaunch||v.running;
   $('pauseOffice').hidden=v.role!=='administrator'||!v.running;
   $('management').hidden=v.role!=='administrator';
@@ -260,7 +262,7 @@ $('acceptOffice').onclick=run(async()=>{
  const account=prompt('Full verified CBE receiving account'),holder=prompt('Exact account holder');
  const release=prompt('Private one-time release value from the authorized installer');
  const target=prompt('Type dan-mart-round-4 to start real sales');
- await api({op:'accept-installation',account,holder,release,confirmed:true,confirm:target});await refresh();
+ await api({op:'accept-installation',revision:Number($('acceptOffice').dataset.revision),account,holder:holder?.trim().toUpperCase(),release,confirmed:true,confirm:target});await refresh();
 });
 $('pauseOffice').onclick=run(async()=>{
  if(confirm('Pause sales immediately? Restart requires a separate reviewed release.')){await api({op:'pause-sales',confirm:'dan-mart-round-4'});await refresh()}
