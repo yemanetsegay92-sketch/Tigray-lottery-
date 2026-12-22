@@ -962,6 +962,14 @@ module.exports = async (req, res) => {
   try {
     const body = readBody(req);
     const action = String(body.action || '').trim().toLowerCase();
+    if(action==='danmart-online'||action==='danmart-manage'){
+      res.setHeader('Cache-Control','private, no-store');
+      const db=adminDb();
+      return require('../../lib/dan-mart/online.cjs').handle(db,getAuth(),readBearer(req),body,res,async()=>{
+        const {caller,profile}=await authenticateAdmin(req,db);
+        return profile.role==='generalAdmin'?caller:null;
+      });
+    }
     if(action==='dm4-invitation'){
       res.setHeader('Cache-Control','private, no-store');
       try{

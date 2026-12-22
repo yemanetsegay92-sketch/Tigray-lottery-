@@ -2,9 +2,13 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
+    { "source": "/danmart", "destination": "/admin/dan-mart" },
+    { "source": "/danmart-test", "destination": "/admin/dan-mart" },
     { "source": "/api/telegram/desktop-intake", "destination": "/api/telegram/admin-status?yoasDesktop=1" }
   ],
   "headers": [
+    { "source": "/danmart", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
+    { "source": "/danmart-test", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }, { "key": "X-Frame-Options", "value": "DENY" }, { "key": "X-Robots-Tag", "value": "noindex" }] },
     {
       "source": "/customer-password-reset(\\.html)?",
       "headers": [
@@ -36,6 +40,7 @@
   },
   "git": {
     "deploymentEnabled": {
+      "codex/danmart-online": false,
       "codex/dm4-invitation": false,
       "codex/dm4-payment-settings": false,
       "codex/dm4-manager-commissioning": false,

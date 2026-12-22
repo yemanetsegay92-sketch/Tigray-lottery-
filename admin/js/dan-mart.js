@@ -5,6 +5,7 @@ import '../../firebase.js';
 import {getApp,initializeApp} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,sendEmailVerification,signInWithEmailAndPassword,signOut,
   browserSessionPersistence,setPersistence} from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+const online=['/danmart','/danmart-test'].includes(location.pathname)?location.pathname.slice(1):'';
 const policy=await fetch('/api/admin/approvals?dm4Auth=1',{cache:'no-store'}).then(r=>r.json());
 const tenantId=policy.tenantId;
 if(!policy.ok||!tenantId||!/^[a-zA-Z0-9-]{1,128}$/.test(tenantId)){
@@ -12,8 +13,9 @@ if(!policy.ok||!tenantId||!/^[a-zA-Z0-9-]{1,128}$/.test(tenantId)){
  document.getElementById('login').hidden=true;
  throw Error('Staff login unavailable');
 }
-const auth=getAuth(initializeApp(getApp().options,'dm4-staff-'+tenantId));
-if(tenantId)auth.tenantId=tenantId;
+const manager=online==='danmart-test'&&location.search==='?manager=1';
+const auth=manager?(await import('./firebase-admin-browser.js')).auth:getAuth(initializeApp(getApp().options,'dm4-staff-'+tenantId+online));
+if(tenantId&&!manager)auth.tenantId=tenantId;
 const $=id=>document.getElementById(id),notice=s=>$('notice').textContent=s;
 let unsubscribe,subscribed,debounce,expiry,sequence=0;
 let epoch=0,page=null,proofUrl,request=crypto.randomUUID(),poll;
@@ -23,6 +25,7 @@ function clearProof(){
   if(proofUrl)URL.revokeObjectURL(proofUrl);
 }
 function hide(){
+  if(online)desktop?.clear();
   if($('bank').open)$('bank').close();
   unsubscribe?.();subscribed=null;clearTimeout(debounce);clearTimeout(expiry);sequence++;
   $('log').replaceChildren();$('health').textContent='';$('support').hidden=true;$('assignments').replaceChildren();$('management').hidden=true;
@@ -30,7 +33,8 @@ function hide(){
   for(const name of ['rows','gaps','sources'])$(name).replaceChildren();
   for(const id of ['mode','totals','stamp','sync'])$(id).textContent='';$('submit').reset();search='';$('find').value='';page=null;
 }
-const operator=location.search==='?operator=1';
+const operator=location.search==='?operator=1'||!!(online&&!location.search&&localStorage.getItem(online+'-station'));
+const signer=online&&operator?await import('./online-signer.mjs'):null;
 let locked=false,revision,lastRefresh=0;
 function stationCall(payload){
   const id=crypto.randomUUID(),n=epoch;
@@ -49,6 +53,7 @@ function stationCall(payload){
     function receive(e){
       if(e.source===window&&e.origin===location.origin&&e.data?.type==='dm4-answer'&&e.data.id===id)finish(e.data.result);
     }
+    if(signer){signer.call(payload).then(finish,()=>finish({error:'Check your connection and retry.'}));return}
     window.addEventListener('message',receive);
     window.postMessage({type:'dm4-request',id,payload},location.origin);
   });
@@ -60,11 +65,11 @@ async function api(payload){
   const token=await user.getIdToken();
   const r=await fetch('/api/admin/approvals',{method:'POST',cache:'no-store',redirect:'error',
     headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-    body:JSON.stringify({action:'dan-mart',lotteryId:'dan-mart-round-4',payload})});
+    body:JSON.stringify({action:online?'danmart-online':'dan-mart',lotteryId:online||'dan-mart-round-4',manager,payload})});
   if(epoch!==n||user!==auth.currentUser)throw Error('Session changed.');
   const data=await r.json();
   if(!r.ok||!data.ok){
-    if([401,403,423].includes(r.status)){hide();$('support').hidden=!auth.currentUser;}
+    if((online?[401,403]:[401,403,423]).includes(r.status)){hide();$('support').hidden=!!online||!auth.currentUser;}
     throw Error(data.error||'Unavailable');
   }
   return data;
@@ -122,7 +127,7 @@ bankForm.onsubmit=async e=>{
   const v=await api({op:'approve-bank',...matchedBank,amount:Number(bankFields.amount.value),currency:'ETB',
     statementTrace:bankFields.statementTrace.value,originalChecked:bankFields.originalChecked.checked,account:bankFields.account.value.trim(),holder:bankFields.holder.value.trim().toUpperCase(),
     paidMs:Date.parse(bankFields.paid.value+'+03:00'),note:bankFields.note.value,confirmed:bankFields.confirmed.checked});
-  $('bank').close();notice('Approved · ticket '+v.ticket);await refresh();
+  $('bank').close();notice('Approved · ticket '+v.ticket);await desktop?.result(v);await refresh();
  }catch(err){$('bankMessage').textContent=err.message+' · Refresh the request before retrying.'}
  finally{$('bankApprove').disabled=false}
 };
@@ -144,12 +149,12 @@ async function refresh(after,gapAfter){
 
   $('ticketPrice').textContent=v.price+' ETB per ticket';
   $('acceptOffice').dataset.revision=v.paymentRevision;
-  $('acceptOffice').hidden=v.role!=='administrator'||!v.canLaunch||v.running;
+  $('acceptOffice').hidden=!!online||v.role!=='administrator'||!v.canLaunch||v.running;
   $('pauseOffice').hidden=v.role!=='administrator'||!v.running;
   $('management').hidden=v.role!=='administrator';
   for(const option of $('source').options)option.disabled=v.scope!=='admin'&&option.value!==v.scope;
   if(v.scope!=='admin')$('source').value=v.scope;
-  if(!operator&&subscribed!==v.scope){
+  if(!online&&!operator&&subscribed!==v.scope){
     unsubscribe?.();subscribed=v.scope;
     unsubscribe=onSnapshot(doc(getFirestore(auth.app),'dm4Signals',v.scope),{includeMetadataChanges:true},snap=>{
       $('sync').textContent=snap.metadata.fromCache?'Reconnecting · check before entry':'Live sync · '+v.scope;
@@ -159,7 +164,7 @@ async function refresh(after,gapAfter){
   }
   browsing=!!(after||gapAfter);
   $('mode').textContent=(v.scope==='admin'?'Administrator':v.scope+' operator')+(operator?' · '+v.workstation.toUpperCase()+' · '+v.operator:'')+' · '+(v.enabled?'Configured · server verifies every request':'Inactive');
-  $('submitButton').disabled=!v.enabled;
+  $('submitButton').disabled=!v.enabled;desktop?.sync(v);
   previous.visible(v.role==='administrator');
   $('totals').textContent=Object.entries(v.totals).map(([label,n])=>label+' '+n).join(' · ');
   $('sources').replaceChildren();$('gaps').replaceChildren();
@@ -198,18 +203,18 @@ async function refresh(after,gapAfter){
       $('submit').scrollIntoView();
     });
     if(r.state==='approved'&&!r.alert)button(actions,'Prepare reply',async()=>{
-      const d=await api({op:'draft',id:r.id});alert('Check '+d.channel+' · '+d.route+' before sending.\n'+d.draft);
+      const d=await api({op:'draft',id:r.id});if(online)return desktop.show(d);alert('Check '+d.channel+' · '+d.route+' before sending.\n'+d.draft);
     });
     if(r.state==='incomplete'&&!r.flags.length&&!r.alert)button(actions,'Correct details',async()=>{
       const name=prompt('Correct customer name',r.names[0]||'');if(!name)return;
       const phone=prompt('Correct phone starting with 07 or 09',r.phones[0]||'');if(!phone)return;
       const note=prompt('Reason for correction');if(!note)return;
-      await api({op:'correct',id:r.id,at:r.at,name,phone,note});await refresh();
+      const changed=await api({op:'correct',id:r.id,at:r.at,name,phone,note});await desktop?.result(changed);await refresh();
     });
     if(v.role!=='administrator')continue;
     if(v.enabled&&r.state==='review'&&r.hasProof&&!r.missing.length)button(actions,'Verify incoming payment',()=>openBank(r));
     if(['unsubmitted','checked','checking'].includes(r.state))button(actions,'Resume verification',async()=>{
-      await api({op:'resume',id:r.id});await refresh();
+      const resumed=await api({op:'resume',id:r.id});await desktop?.result(resumed);await refresh();
     });
     if(['review','incomplete','unsubmitted'].includes(r.state))button(actions,'Reject',()=>review('reject',r));
     if(r.alert&&['approved','rejected'].includes(r.state))button(actions,'Acknowledge',()=>review('acknowledge',r));
@@ -240,6 +245,9 @@ $('submit').onreset=()=>{
 };
 $('submit').oninput=()=>request=crypto.randomUUID();
 $('submit').onsubmit=run(async()=>{
+  if(online&&$('submit').inert)return;
+  if(online)$('submit').inert=true;
+  try{
   const f=$('file').files[0];
   if(f&&f.size>(f.type==='application/pdf'?2097152:430080))throw Error('Maximum 420 KiB image or 2 MiB PDF.');
   const attach=JSON.parse($('submit').dataset.attach||'null');
@@ -247,8 +255,9 @@ $('submit').onsubmit=run(async()=>{
   const text=[$('person').disabled?'':'Name: '+$('person').value,$('phone').disabled?'':'Phone: '+$('phone').value].join('\n');
   const bytes=!f?'':await new Promise((ok,no)=>{const reader=new FileReader();reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=no;reader.readAsDataURL(f);});
   if(request!==message)return;
-  const data=await api({op:attach?'complete':'manual',message,bytes,text,...attach});
-  notice('Recorded · '+data.state);$('submit').reset();request=crypto.randomUUID();await refresh();
+  const data=await api({op:attach?'complete':'manual',message,bytes,text,...(online?{platform:desktop.platform()}:{}),...attach});
+  notice('Recorded · '+data.state);$('submit').reset();request=crypto.randomUUID();await desktop?.result(data);await refresh();
+  }finally{if(online)$('submit').inert=false}
 });
 $('more').onclick=run(()=>refresh(page));
 $('olderGaps').onclick=run(()=>refresh(null,gapPage));
@@ -288,8 +297,8 @@ async function logPage(op,after){
 for(const op of ['ledger','activity'])$(op).onclick=run(()=>logPage(op));
 $('nextLog').onclick=run(()=>logPage(lastLog.op,lastLog.after));
 $('drawFinal').onclick=run(async()=>{
- const confirm=prompt('This saves the final winner once. Type dan-mart-round-4 to proceed.');
- if(confirm==='dan-mart-round-4')notice('Saved winning ticket '+(await api({op:'final-draw',confirm})).winner);
+ const confirm=prompt('This saves the final winner once. Type '+(online||'dan-mart-round-4')+' to proceed.');
+ if(confirm===(online||'dan-mart-round-4'))notice('Saved winning ticket '+(await api({op:'final-draw',confirm})).winner);
 });
 async function staff(p={op:'workstations'}){
   const v=await api(p);
@@ -334,6 +343,7 @@ $('emailCheck').onclick=run(async()=>{
   notice('Verification sent. Open the email, then sign in again.');
 });
 const previous=window.previousSales(api);
+const desktop=online?(await import('./online-inbox.mjs')).init({online,operator,api,run,$,notice}):null;
 if(operator){
  $('login').hidden=true;$('logout').hidden=true;$('find').placeholder='Name, phone or ticket';
  notice('Checking workstation…');$('notice').dataset.network='true';
@@ -354,7 +364,7 @@ if(operator){
  }
  $('pairing').onsubmit=run(async()=>{
    const code=$('pairCode').value.trim().toUpperCase();$('pairCode').value='';
-   await stationCall({op:'pair',code});locked=false;revision=null;notice('');$('pairing').hidden=true;await check();
+   await stationCall({op:'pair',code});if(online)localStorage.setItem(online+'-station','1');locked=false;revision=null;notice('');$('pairing').hidden=true;await check();
  });
  window.addEventListener('online',check);
  window.addEventListener('pageshow',check);
@@ -362,13 +372,14 @@ if(operator){
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void check()});
  setInterval(check,10000);await check();
 }else{
-await setPersistence(auth,browserSessionPersistence);
+if(!manager)await setPersistence(auth,browserSessionPersistence);
 onAuthStateChanged(auth,user=>{
-  epoch++;hide();$('logout').hidden=!user;$('login').hidden=!!user;notice(user?'':'Administrator sign-in. Operators use the installed workstation shortcut.');
+  epoch++;hide();$('logout').hidden=!user;$('login').hidden=!!user;notice(user?'':online?'Sign in as administrator or open the operator inbox.':'Administrator sign-in. Operators use the installed workstation shortcut.');
+  if(manager&&!user){$('login').hidden=true;notice('Open Dan Mart Management from General Manager and choose Open Test.');return}
   if(!user){saveName=false;$('email').value='';}
   $('emailCheck').hidden=!user||user.emailVerified;
   if(user&&!user.emailVerified){notice('Verify your staff email before opening the inbox.');return;}
-  if(user){$('support').hidden=false;void run(refresh)();poll=setInterval(()=>{if(!document.hidden&&!browsing)void run(refresh)();},30000);}
+  if(user){$('support').hidden=!!online;void run(refresh)();poll=setInterval(()=>{if(!document.hidden&&!browsing)void run(refresh)();},30000);}
 });
 
 }

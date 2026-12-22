@@ -51,7 +51,7 @@ async function openGeneralView(view){
   if(generalView==='draw')setupDraw();
   if(generalView==='settings')await loadContactSettings();
   if(generalView==='create')renderCreatePaymentAccountsEditor();
-  if(generalView==='dm4')await (await import('./commission.mjs')).open(auth);
+  if(generalView==='dm4'){await (await import('./online-manager.mjs')).open(auth);await (await import('./commission.mjs')).open(auth);}
   if(generalView==='wallet')await loadWalletFinance();
  }catch(e){$('message').innerHTML='<div class="error">'+esc(e.message||'Could not load this section.')+'</div>';}
 }
