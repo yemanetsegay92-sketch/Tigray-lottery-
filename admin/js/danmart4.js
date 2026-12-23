@@ -53,7 +53,7 @@ function checkNumber(){
    const result=await api('availability',{preferred:s});
    if(rev!==revision)return;
    $('availability').textContent=result.preferred+(result.available?
-    (result.provisional?' · Available online. Paper tickets still need checking.':' · Available. Reserved on submission.'):
+    ' · Available. Reserved on submission.':
     ' · Unavailable. Choose another number or leave blank.');
   }catch{if(rev===revision)$('availability').textContent='Availability check failed. Submission will check again.'}
  },250);
@@ -61,7 +61,7 @@ function checkNumber(){
 $('preferred').oninput=checkNumber;
 $('preferred').onblur=()=>{if($('preferred').value&&$('preferred').validity.valid)$('preferred').value=pad($('preferred').value)};
 function status(row){
- if(row.awaiting)return state.issuing?'Payment verified · Select ticket number':'Payment verified · Ticket issuance locked';
+ if(row.awaiting)return 'Payment verified · Select ticket number';
  return row.status.toUpperCase()+(row.message?'':' · '+row.reason.replaceAll('_',' '));
 }
 function outcome(row){
@@ -92,7 +92,7 @@ async function review(row,approve){
    amount:Number(prompt('Amount received in ETB')),confirmed:true});
  }
  fields.note=prompt('Review reason (at least 8 characters, omit private bank details)')?.trim();
- if(!fields.note||!confirm((approve?(state.issuing?'Approve payment and request a ticket for ':'Verify payment and hold issuance for '):'Reject submission for ')+row.name+' · '+row.phone+'?'))return;
+ if(!fields.note||!confirm((approve?'Approve and issue one ticket for ':'Reject submission for ')+row.name+' · '+row.phone+'?'))return;
  outcome((await api(approve?'approve':'reject',fields)).row);await list();
 }
 function render(row){
@@ -103,7 +103,7 @@ function render(row){
  if(row.message||row.status==='pending')button(el,row.message?'Show confirmation':'Check status',async()=>{
   outcome((await api('one',{id:row.id})).row);$('confirmation').scrollIntoView();
  });
- if(row.awaiting&&state.active&&state.issuing)button(el,'Select ticket number',async()=>{
+ if(row.awaiting&&state.active)button(el,'Select ticket number',async()=>{
   const preferred=prompt('Payment already verified. Enter a ticket number or leave blank for random assignment.',row.preferred);
   if(preferred===null)return;
   if(!confirm('Issue '+(preferred?pad(preferred):'a random ticket')+' for '+row.name+' · '+row.phone+'?'))return;
@@ -133,7 +133,7 @@ async function list(after){
  $('create').hidden=!data.uncreated;
  if(data.uncreated){$('status').textContent='General Manager · Not created';return}
  $('work').hidden=false;
- $('status').textContent=[data.role,'2,500 ETB',data.active?(data.preparing?'Submissions open · Real payment verification · No tickets issued':'Sales active'):'Sales paused or sold out'].join(' · ');
+ $('status').textContent=[data.role,'2,500 ETB',data.active?'Sales active':'Sales paused or sold out'].join(' · ');
  $('cutoff').textContent='Eligible bank transfers from '+time.format(data.cutoff)+'.'+data.fraction+' EAT (Africa/Addis_Ababa)';
  $('submit').disabled=!data.active;
  $('rows').replaceChildren();data.rows.forEach(render);if(!data.rows.length)$('rows').textContent='No matching submissions';
@@ -149,8 +149,7 @@ async function list(after){
    $('staff').append(p);
   }
   $('first').value=pad(data.range[0]);$('last').value=pad(data.range[1]);
-  $('numbers').hidden=data.enabled;$('pause').hidden=!data.enabled&&!data.preparing;
-  $('prepare').hidden=data.role!=='generalAdmin'||data.enabled||data.preparing;
+  $('numbers').hidden=data.enabled;$('pause').hidden=!data.enabled;
   $('start').hidden=data.role!=='generalAdmin'||data.enabled;
  }
 }
@@ -166,13 +165,9 @@ bind('numbers',async()=>{
  if(!confirm('Confirm this entire range is reserved for online sales and contains no paper tickets.'))return;
  await api('range',{start:$('first').value,end:$('last').value,confirmed:true});await list();
 },'submit');
-bind('prepare',async()=>{
- if(!confirm('Open submissions with real Check.et verification? Verified payments will be locked to their requests. No tickets will be issued.'))return;
- await api('prepare',{confirmed:true,series:state.series});await list();
-});
 bind('pause',async()=>{await api('pause');await list()});
 bind('start',async()=>{
- if(!confirm('Real sales authorized? Confirm the range '+state.range.map(pad).join(' – ')+' is reserved exclusively for online tickets.'))return;
+ if(!confirm('Start real sales with immediate ticket issuance in the range '+state.range.map(pad).join(' – ')+'? Unregistered paper tickets cannot be detected.'))return;
  await api('start',{series:state.series,confirmed:true,confirm:prompt('Type danmart4 to activate real sales'),number:prompt('Confirm full CBE receiving account')});await list();
 });
 $('date').value=new Date(Date.now()+10800000).toISOString().slice(0,10);

@@ -100,13 +100,12 @@ test('private Telegram identity, repeat orders, concurrent approvals, claims and
  const configure=async(start,end)=>R.configure(db,admin,{op:'range',start,end,confirmed:true});
  const series=async()=>(await R.cfg(db).get()).data().series;
  await configure('000001','000004');
- const prepare={op:'prepare',confirmed:true,series:await series()};
- await assert.rejects(run(db,employee,prepare,{env}));
- await run(db,gm,prepare,{env});
+ const initialSeries=await series();
+ await R.configure(db,gm,{...start,series:initialSeries},env);
  const stats=async()=>(await run(db,admin,{op:'list'},{env}));
  const baseline=(await stats()).sold;
  const availability=async preferred=>(await run(db,employee,{op:'availability',preferred},{env})).available;
- assert.equal((await stats()).preparing,true);
+ assert.equal((await stats()).active,true);
  for(const s of ['000000','-1','1234567','1e2','000.01',true])await assert.rejects(availability(s));
  assert(await availability('1'));assert(!await availability('000005'));
  const choose=(a,row,preferred)=>run(db,a,{op:'choose',id:row.id,preferred},{env});
@@ -114,35 +113,31 @@ test('private Telegram identity, repeat orders, concurrent approvals, claims and
  const attempts=await Promise.allSettled([specific(employee,9,'1'),specific(web,10,'000001')]);
  assert.equal(attempts.filter(x=>x.status==='fulfilled').length,1,JSON.stringify(attempts));
  assert.equal(attempts.find(x=>x.status==='rejected').reason.safeCode,'number_unavailable_choose_another');
- const winner=attempts.findIndex(x=>x.status==='fulfilled'),held=attempts[winner].value;
- const owner=winner===0?employee:web,other=winner===0?web:employee;
- assert.equal(held.preferred,'000001');assert(held.awaiting);assert(!held.ticket&&!held.message);
+ const issued=attempts.find(x=>x.status==='fulfilled').value;
+ assert.equal(issued.preferred,'000001');assert.equal(issued.ticket,'000001');assert(issued.message);
  assert(!await availability('1'));
- await assert.rejects(choose(owner,held,'1'));
- const waiting=await specific(employee,11,'000004');
- assert(waiting.awaiting);
+ await assert.rejects(choose(admin,issued,'1'));
+ const waiting=await specific(employee,11,'000004',{transactionDate:null});
  const pending=await specific(web,12,'000003',{transactionDate:null});
- const reviewed=await run(db,admin,{...review,id:pending.id,reference:ref(12),paid:new Date().toISOString()},{env});
- assert(reviewed.row.awaiting);
+ assert(!await availability('3'));assert(!await availability('4'));
  const rejected=await specific(web,13,'2',{transactionDate:new Date(0).toISOString()});
  assert.equal(rejected.reason,'before_creation');assert(await availability('2'));
- assert.equal((await stats()).sold,baseline);
- assert.equal((await db.collection('tickets').get()).size,baseline);
- // Exclude two provisional choices as if they were on paper.
- await configure('000001','000002');
- await assert.rejects(R.configure(db,gm,{...start,series:prepare.series},env));
- await R.configure(db,gm,{...start,series:await series()},env);
  const random=await send(employee,14);
  assert.equal(random.ticket,'000002');assert(!await availability('2'));
- await assert.rejects(choose(other,held,'1'));
- await assert.rejects(choose(employee,waiting,'2'));
+ assert.equal((await stats()).sold,baseline+2);
+ // Change range while two receipts are in review. Preserve their verified payments.
+ await R.configure(db,gm,{op:'pause'});
+ await configure('000010','000011');
+ await assert.rejects(R.configure(db,gm,{...start,series:initialSeries},env));
+ await R.configure(db,gm,{...start,series:await series()},env);
+ for(const [row,i] of [[waiting,11],[pending,12]]){
+  const reviewed=await run(db,admin,{...review,id:row.id,reference:ref(i),paid:new Date().toISOString()},{env});
+  assert(reviewed.row.awaiting&&!reviewed.row.ticket);
+ }
+ await assert.rejects(choose(web,waiting,'10'));
  await assert.rejects(choose(employee,waiting,'4'));
  assert((await run(db,employee,{op:'one',id:waiting.id},{env})).row.awaiting);
  const lookups=calls;
- assert.equal((await choose(owner,held,'000001')).row.ticket,'000001');
- await R.configure(db,gm,{op:'pause'});
- await configure('000010','000011');
- await R.configure(db,gm,{...start,series:await series()},env);
  const race=await Promise.allSettled([choose(employee,waiting,'10'),choose(web,pending,'000010')]);
  assert.equal(race.filter(v=>v.status==='fulfilled').length,1,JSON.stringify(race));
  const lost=race.findIndex(v=>v.status==='rejected');
@@ -153,20 +148,19 @@ test('private Telegram identity, repeat orders, concurrent approvals, claims and
  assert.equal((await stats()).sold,baseline+4);
  await R.configure(db,gm,{op:'pause'});
  await configure('000020','000022');
- await run(db,gm,{...prepare,series:await series()},{env});
- const reserved=await specific(web,16,'000021');
- const delayed=await specific(employee,15,'000020',{transactionDate:null});
  await R.configure(db,gm,{...start,series:await series()},env);
+ const delayed=await specific(employee,15,'000020',{transactionDate:null});
  const later=await run(db,admin,{...review,id:delayed.id,reference:ref(15),paid:new Date().toISOString()},{env});
- assert(later.row.awaiting&&!later.row.ticket);
- const ending=await Promise.all([choose(employee,delayed,'20'),choose(web,reserved,'000021'),send(web,17)]);
+ assert.equal(later.row.ticket,'000020');assert(later.row.message);
+ const reserved=await specific(web,16,'000021');
+ const ending=[later,reserved,await send(web,17)];
  const assigned=ending.map(x=>(x.row||x).ticket);
  assert.deepEqual(assigned.slice().sort(),['000020','000021','000022']);
  assert.equal(assigned[0],'000020');
  assert.equal(assigned[1],'000021');
  assert.equal((await R.lot(db).collection('numberHolds').get()).size,0);
  assert.equal((await R.cfg(db).get()).data().cutoff.toMillis(),first.cutoff.toMillis());
- console.log('Concurrent reservation and reselection, manual hold, random exclusion, cutoff and no repeat lookups passed');
+ console.log('Concurrent reservation and reselection, immediate manual issuance, random exclusion, cutoff and no repeat lookups passed');
 });
 
 test('existing bot routing',async()=>{
