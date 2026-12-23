@@ -37,16 +37,43 @@ async function api(op,fields={}){
  if(!data.ok)throw Error((data.error||'Request failed').replaceAll('_',' '));
  return data;
 }
+let checkTimer,revision=0;
+function checkNumber(){
+ const input=$('preferred'),s=input.value,rev=++revision;
+ clearTimeout(checkTimer);input.setCustomValidity('');
+ $('availability').textContent='';
+ if(!s)return;
+ if(!/^[0-9]{1,6}$/.test(s)||!Number(s)){
+  input.setCustomValidity('Choose 000001 to 999999.');
+  $('availability').textContent=input.validationMessage;return;
+ }
+ $('availability').textContent='Checking '+pad(s)+'…';
+ checkTimer=setTimeout(async()=>{
+  try{
+   const result=await api('availability',{preferred:s});
+   if(rev!==revision)return;
+   $('availability').textContent=result.preferred+(result.available?
+    ' · Available. Reserved on submission.':
+    ' · Unavailable. Choose another number or leave blank.');
+  }catch{if(rev===revision)$('availability').textContent='Availability check failed. Submission will check again.'}
+ },250);
+}
+$('preferred').oninput=checkNumber;
+$('preferred').onblur=()=>{if($('preferred').value&&$('preferred').validity.valid)$('preferred').value=pad($('preferred').value)};
+function status(row){
+ if(row.awaiting)return 'Payment verified · Select ticket number';
+ return row.status.toUpperCase()+(row.message?'':' · '+row.reason.replaceAll('_',' '));
+}
 function outcome(row){
  clearTimeout(timer);selected=row.id;
  $('confirmation').hidden=false;
- $('outcome').textContent=row.name+' · '+row.status.toUpperCase()+(row.message?'':' · '+row.reason);
+ $('outcome').textContent=row.name+' · '+status(row);
  $('message').value=row.message||'';
  $('message').hidden=$('copy').hidden=!row.message;
- if(row.status==='pending'&&!row.inReview)timer=setTimeout(async()=>{
+ if(row.status==='pending'&&!row.inReview&&!row.awaiting)timer=setTimeout(async()=>{
   try{
    const next=await api('one',{id:row.id});
-   if(selected===row.id){outcome(next.row);if(next.row.status!=='pending'||next.row.inReview)await list()}
+   if(selected===row.id){outcome(next.row);if(next.row.status!=='pending'||next.row.inReview||next.row.awaiting)await list()}
   }catch(e){showError(e)}
  },10000);
 }
@@ -71,10 +98,16 @@ async function review(row,approve){
 function render(row){
  const el=document.createElement('article');$('rows').append(el);
  const text=document.createElement('p');
- text.textContent=[time.format(row.submitted),row.employee,row.source,row.name,row.phone,row.status.toUpperCase(),row.ticket,row.reference,row.reason].filter(Boolean).join(' · ');
+ text.textContent=[time.format(row.submitted),row.employee,row.source,row.name,row.phone,status(row),row.ticket||(row.preferred?'Requested '+row.preferred:''),row.reference].filter(Boolean).join(' · ');
  el.append(text);
  if(row.message||row.status==='pending')button(el,row.message?'Show confirmation':'Check status',async()=>{
   outcome((await api('one',{id:row.id})).row);$('confirmation').scrollIntoView();
+ });
+ if(row.awaiting&&state.active)button(el,'Select ticket number',async()=>{
+  const preferred=prompt('Payment already verified. Enter a ticket number or leave blank for random assignment.',row.preferred);
+  if(preferred===null)return;
+  if(!confirm('Issue '+(preferred?pad(preferred):'a random ticket')+' for '+row.name+' · '+row.phone+'?'))return;
+  outcome((await api('choose',{id:row.id,preferred})).row);await list();$('confirmation').scrollIntoView();
  });
  if(!row.reviewable)return;
  if(row.provider){
@@ -134,7 +167,7 @@ bind('numbers',async()=>{
 },'submit');
 bind('pause',async()=>{await api('pause');await list()});
 bind('start',async()=>{
- if(!confirm('Real sales authorized? Confirm the range '+state.range.map(pad).join(' – ')+' is reserved exclusively for online tickets.'))return;
+ if(!confirm('Start real sales with immediate ticket issuance in the range '+state.range.map(pad).join(' – ')+'? Unregistered paper tickets cannot be detected.'))return;
  await api('start',{series:state.series,confirmed:true,confirm:prompt('Type danmart4 to activate real sales'),number:prompt('Confirm full CBE receiving account')});await list();
 });
 $('date').value=new Date(Date.now()+10800000).toISOString().slice(0,10);
@@ -159,13 +192,13 @@ $('receipt').ondrop=e=>attach(e,e.dataTransfer.files);
 bind('submission',async()=>{
  const file=$('file').files[0];
  if(file.size>(file.type==='application/pdf'?2097152:430080))throw Error('Receipt exceeds the upload size limit.');
- const key=nonce,name=$('customer').value,phone=$('phone').value;
+ const key=nonce,preferred=$('preferred').value,name=$('customer').value,phone=$('phone').value;
  say('Checking receipt…');
  const bytes=await new Promise((resolve,reject)=>{
   const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(file);
  });
- const {row}=await api('submit',{name,phone,bytes,nonce:key});
- if(key===nonce){$('submission').reset();nonce=crypto.randomUUID()}
+ const {row}=await api('submit',{name,phone,preferred,bytes,nonce:key});
+ if(key===nonce){$('submission').reset();checkNumber();nonce=crypto.randomUUID()}
  say('');outcome(row);$('confirmation').scrollIntoView();search=$('search').value='';await list();
 },'submit');
 let staff;
